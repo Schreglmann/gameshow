@@ -190,7 +190,7 @@ Two overlapping circles, each labelled with a category — *Planet* and *Schokor
 
 #### Filmstreifen (Film Stripe)
 
-A whole film compressed into one stripe of colours: every moment becomes one line in its average colour, left to right. Teams name the film from the colours alone; the hint is the film as an 8-second time-lapse. Stripes are computed in the admin ahead of the show, so the game runs without the video files.
+A whole film compressed into one stripe of colours: every moment becomes one line in its average colour, left to right. Teams name the film from the colours alone; after the reveal, the frame behind each colour can be shown. Stripes are computed in the admin ahead of the show, so the game runs without the video files.
 
 ---
 

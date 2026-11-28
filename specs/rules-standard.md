@@ -223,10 +223,10 @@ Penalty variant (`scoringMode: "count-penalty"`): the loser also loses the count
 ]
 ```
 
-**Film-stripe** (`film-stripe`, colour stripe then time-lapse): use Archetype B with this task line.
+**Film-stripe** (`film-stripe`, a colour stripe, no further hint): use Archetype B with this task line.
 ```json
 "rules": [
-  "Gesucht ist ein Film, zu sehen als Farbstreifen: von links nach rechts der ganze Film, jede Linie die Durchschnittsfarbe eines Moments; als Hinweis folgt der Film im Zeitraffer.",
+  "Gesucht ist ein Film, zu sehen als Farbstreifen: von links nach rechts der ganze Film, jede Linie die Durchschnittsfarbe eines Moments.",
   "Beide Teams raten gleichzeitig.",
   "Die erste Antwort eines Teams zählt.",
   "Antwortet ein Team falsch, darf das andere Team antworten."

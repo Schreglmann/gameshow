@@ -7,11 +7,11 @@ test.describe('Game type: film-stripe (Filmstreifen)', () => {
     expect(true).toBe(true);
   });
 
-  test.fixme('the first host advance plays the time-lapse with a marker on the stripe', async () => {
+  test.fixme('the host advance reveals the film title and the poster', async () => {
     // TODO
   });
 
-  test.fixme('the next advance reveals the film title and the poster', async () => {
+  test.fixme('after the reveal, hovering a colour shows its frame large; before it, nothing', async () => {
     // TODO
   });
 

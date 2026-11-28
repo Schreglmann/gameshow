@@ -5,7 +5,7 @@ import { useGameContext } from '@/context/GameContext';
 import { getJoker } from '@/data/jokers';
 import JokerIcon from '@/components/common/JokerIcon';
 import type { JokerTeam } from '@/types/jokers';
-import type { GamemasterControl, GamemasterButtonDef, GamemasterGroupRename, GamemasterInputDef } from '@/types/game';
+import type { GamemasterAnswerData, GamemasterControl, GamemasterButtonDef, GamemasterGroupRename, GamemasterInputDef } from '@/types/game';
 import { PHASE_SCREEN_LABELS } from '@/types/game';
 import { toMediaSrc } from '@/utils/assetUrl';
 import CorrectAnswersTracker from '@/components/common/CorrectAnswersTracker';
@@ -16,6 +16,8 @@ import { teamName, hasNamedTeams } from '@/utils/teamNames';
 import { teamDisplayOrder } from '@/utils/teamOrder';
 import { teamJokersUsed, teamKeys, trailingTeams } from '@/utils/teams';
 import '@/styles/gamemaster.css';
+import FilmStripeBar from './FilmStripeBar';
+import FilmFramePreview from './FilmFramePreview';
 import TeamDot from './TeamDot';
 import GmButtonMenu from './GmButtonMenu';
 
@@ -123,6 +125,13 @@ export default function GamemasterView({ showAnswerImages = false, hideAnswers =
                 className="gamemaster-question-image"
                 src={data.questionImage}
                 alt="Aktuelles Bild"
+              />
+            )}
+            {data.filmStripe && (
+              <GmFilmStripe
+                stripe={data.filmStripe}
+                revealed={Boolean(controlsData?.answerRevealed)}
+                onPreview={index => sendCommand('film-stripe-preview', index === null ? '' : String(index))}
               />
             )}
             {data.answerList ? (
@@ -335,6 +344,38 @@ function GmPreviewImage({ src, className, alt }: { src: string; className: strin
           <div className="video-loading-spinner" />
         </div>
       )}
+    </div>
+  );
+}
+
+/**
+ * The current film's stripe on the GM card (`film-stripe` game). Once the answer is
+ * revealed, hovering or clicking it — or tapping, holding or sliding a finger on it —
+ * shows the frame in a popover here AND, through `film-stripe-preview`, large on the
+ * show. Before the reveal it is only a picture: a frame would give the film away.
+ * `data-gm-no-nav`: a click on it must not advance the show. See specs/games/film-stripe.md.
+ */
+function GmFilmStripe({ stripe, revealed, onPreview }: {
+  stripe: NonNullable<GamemasterAnswerData['filmStripe']>;
+  revealed: boolean;
+  onPreview: (index: number | null) => void;
+}) {
+  return (
+    <div className="gamemaster-film-stripe" data-gm-no-nav>
+      <FilmStripeBar
+        key={`${stripe.video}|${stripe.createdAt}|${revealed}`}
+        colors={stripe.colors}
+        className="film-stripe-bar--gm"
+        previewWidth={stripe.thumbs?.width}
+        previewAspect={stripe.thumbs ? stripe.thumbs.width / stripe.thumbs.height : undefined}
+        renderPreview={revealed ? index => <FilmFramePreview path={stripe.video} stripe={stripe} index={index} /> : undefined}
+        onHoverChange={revealed ? onPreview : undefined}
+      />
+      <div className="gamemaster-film-stripe-hint">
+        {revealed
+          ? 'Überfahren, anklicken oder antippen (zum Durchsuchen gedrückt halten und ziehen): zeigt das Bild auch im Frontend'
+          : 'Bildvorschau nach der Auflösung'}
+      </div>
     </div>
   );
 }

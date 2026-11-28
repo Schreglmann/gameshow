@@ -399,7 +399,7 @@ export const EXAMPLE_GAMES: ExampleGame[] = [
     gameFile: {
       type: 'film-stripe',
       title: 'Beispiel: Filmstreifen',
-      rules: ['Gesucht ist ein Film, zu sehen als Farbstreifen: von links nach rechts der ganze Film, jede Linie die Durchschnittsfarbe eines Moments; als Hinweis folgt der Film im Zeitraffer.', ...B],
+      rules: ['Gesucht ist ein Film, zu sehen als Farbstreifen: von links nach rechts der ganze Film, jede Linie die Durchschnittsfarbe eines Moments.', ...B],
       questions: [
         { video: '/videos/Beispiele/film-farben.mp4', answer: 'Beispiel-Film' },
         { video: '/videos/Beispiele/film-farben.mp4', answer: 'Farbfilm', question: 'Wie heißt dieser Film?' },

@@ -3149,3 +3149,15 @@ body.gamemaster-embedded .gm-toolbar {
     flex: 1 1 calc(50% - 8px);
   }
 }
+
+/* ── Film stripe on the GM card (film-stripe game) ── */
+.gamemaster-film-stripe {
+  margin: clamp(8px, 1.5vw, 14px) 0;
+}
+
+.gamemaster-film-stripe-hint {
+  margin-top: 6px;
+  font-size: clamp(11px, 1.4vw, 13px);
+  color: rgba(var(--text-rgb), 0.55);
+  text-align: center;
+}

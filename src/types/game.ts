@@ -1,4 +1,4 @@
-import type { BackgroundMusicSource, Player, PointMode, TeamColors } from './config.js';
+import type { BackgroundMusicSource, FilmStripeData, Player, PointMode, TeamColors } from './config.js';
 import type { TeamKey } from '../utils/teams.js';
 
 /**
@@ -362,6 +362,13 @@ export interface GamemasterAnswerData {
    * the GM "Nächste Frage" toolbar toggle. Undefined on the last question.
    */
   nextAnswer?: { question?: string; answer: string; image?: string };
+  /**
+   * The current film's colour stripe (`film-stripe` game), drawn on the gamemaster
+   * card. `video` is the path relative to the videos root. Hovering it sends
+   * `film-stripe-preview` with the hovered colour index, and the show opens the same
+   * frame large. See specs/games/film-stripe.md.
+   */
+  filmStripe?: FilmStripeData & { video: string };
 }
 
 // ── Game phases ──

@@ -87,6 +87,11 @@ linear order: `goto:home`, `goto:rules`, `goto:game-<index>` (index as served by
 running game and restarts the target from its title screen. See
 [specs/gamemaster-run-of-show.md](../specs/gamemaster-run-of-show.md).
 
+One more is tied to answer data instead of a control: when `gamemaster-answer` carries
+`filmStripe` (`film-stripe` game), draw the stripe and send `film-stripe-preview` with the
+hovered colour index as `value` on every change, and `''` when the pointer leaves — the
+show then displays that frame large. See [specs/games/film-stripe.md](../specs/games/film-stripe.md).
+
 ## Example: minimal flow
 
 ```ts

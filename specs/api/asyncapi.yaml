@@ -896,6 +896,29 @@ components:
             image:
               type: string
               description: "Optional preview of the next question's image (e.g. the next random frame)."
+        filmStripe:
+          type: object
+          description: >-
+            The current film's colour stripe (`film-stripe` game), drawn on the gamemaster
+            card. Hovering it sends `film-stripe-preview` on `gamemaster-command` with the
+            hovered colour index as `value` (`''` when the pointer leaves), and the show
+            opens that frame large. Same fields as the question's `stripe` in
+            `GET /api/game/{index}`, plus `video`. See specs/games/film-stripe.md.
+          required: [video, colors, frames, framePositions, start, end, createdAt]
+          properties:
+            video: { type: string, description: "Video path relative to the videos root (no leading /videos/)." }
+            colors: { type: array, items: { type: string } }
+            frames: { type: integer }
+            framePositions: { type: array, items: { type: integer } }
+            start: { type: number }
+            end: { type: number }
+            thumbs:
+              type: object
+              required: [width, height]
+              properties:
+                width: { type: integer }
+                height: { type: integer }
+            createdAt: { type: string }
 
     GamemasterControl:
       oneOf:

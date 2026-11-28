@@ -21,7 +21,7 @@ When the Node server dies during a live show, it comes back by itself within abo
 
 ### Known crash sources
 - [x] Every `spawn` of yt-dlp and whisper has an `'error'` listener; a failed spawn becomes a failed job instead of killing the process.
-- [x] Every file streamed into an HTTP response goes through `sendFileStream(res, path)`, which answers 404 if the file is gone before headers were sent and otherwise destroys the response. A cache file deleted between `stat` and `open` no longer kills the server.
+- [x] Every file streamed into an HTTP response goes through `sendFileStream(res, path)`, which answers 404 if the file is gone before headers were sent and otherwise destroys the response. A cache file deleted between `stat` and `open` no longer kills the server. Nor does a client that hangs up while the file is opening (a hover preview moving on): Node 26's `pipeline` throws synchronously into a destroyed response, so the file is closed instead of piped.
 - [x] `wss` has an `'error'` listener.
 - [x] SIGTERM/SIGINT also close the HTTP server, so the port is free quickly for a restart.
 

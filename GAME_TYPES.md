@@ -986,7 +986,7 @@ The gamemaster card lists the categories and marks which are on screen; a tap on
 
 ## 16. Film Stripe (`film-stripe`) — "Filmstreifen"
 
-A whole film as one stripe of colours: the film is sampled at 240 evenly spaced moments, each reduced to its average colour, drawn left to right in film order. *Findet Nemo* is blue, *Dune* is sand. The hint is the film as an 8-second time-lapse of 48 stills.
+A whole film as one stripe of colours: the film is sampled at 240 evenly spaced moments, each reduced to its average colour, drawn left to right in film order. *Findet Nemo* is blue, *Dune* is sand. There is no further hint; after the reveal, the frame behind each colour can be shown.
 
 The stripe is **precomputed**. It takes between a few seconds and a few minutes per film (about three minutes for a 15 GB 4K film on a local disk, longer from the NAS), so the admin computes it ahead of the show ("Streifen berechnen") and the show only reads the cache — it works with the NAS unmounted.
 
@@ -997,7 +997,7 @@ The stripe is **precomputed**. It takes between a few seconds and a few minutes 
   "type": "film-stripe",
   "title": "Filmstreifen",
   "rules": [
-    "Gesucht ist ein Film, zu sehen als Farbstreifen: von links nach rechts der ganze Film, jede Linie die Durchschnittsfarbe eines Moments; als Hinweis folgt der Film im Zeitraffer."
+    "Gesucht ist ein Film, zu sehen als Farbstreifen: von links nach rechts der ganze Film, jede Linie die Durchschnittsfarbe eines Moments."
   ],
   "rulesPreset": "simultaneous-race",
   "questions": [
@@ -1015,16 +1015,15 @@ The stripe is **precomputed**. It takes between a few seconds and a few minutes 
 - **`gmInfo`** (optional): Host-only note
 - **`disabled`** (optional): Hide the question from playback
 
-The server adds `stripe: { colors, frames, framePositions }` to each question when it serves the game. Never write that field into a game file.
+The server adds `stripe: { colors, frames, framePositions, start, end, thumbs?, createdAt }` to each question when it serves the game. Never write that field into a game file.
 
 ### How to Play
 
 1. Question 0 is the **Beispiel** round; real rounds are labelled `Film N von M`
-2. The stripe wipes in from the left
-3. The host's next advance plays the time-lapse above the stripe; a marker shows where in the film the current still sits
-4. The next advance reveals the title and the poster
-5. Holding the forward key, or the gamemaster's **Auflösung** button, jumps straight to the answer
-6. The host awards the round's points via the standard point screen
+2. The stripe appears; the teams guess
+3. The host's next advance (or the gamemaster's **Auflösung** button) reveals the title and the poster
+4. After the reveal, hovering or clicking a colour — on the show or on the stripe in the gamemaster card (on touch: tap, or hold and slide) — shows the frame it came from, large on the show. Before the reveal there is no preview: a frame would give the film away
+5. The host awards the round's points via the standard point screen
 
 A film whose stripe was never computed shows a notice instead of the stripe and can still be revealed.
 

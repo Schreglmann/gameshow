@@ -109,10 +109,22 @@ html[data-team-colors="on"] .team-dot,
     box-shadow: var(--team-edge-left) var(--team-color);
 }
 
-/* bet-quiz / wer-kennt-mehr host panel: one column per team. The column has no
-   padding of its own, so it gets some — unconditionally, so toggling team
-   colours on or off never reflows the row. */
-.bet-quiz-team-choice[data-team] {
-    padding-left: 10px;
-    box-shadow: var(--team-edge-left) var(--team-color);
+/* bet-quiz / wer-kennt-mehr host panel: one column per team, each holding a
+   pill-shaped team button. The ring goes on the BUTTON — an edge on the column
+   rendered as a loose line beside the pill. It lives on a pseudo-element rather
+   than in the button's own box-shadow because that shadow is rewritten by the
+   hover, active, disabled and per-theme `.quiz-button.active` rules, each of
+   which would have to re-append the token. `border-radius: inherit` makes the
+   ring follow the pill. */
+.bet-quiz-team-choice[data-team] .quiz-button {
+    position: relative;
+}
+
+.bet-quiz-team-choice[data-team] .quiz-button::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+    border-radius: inherit;
+    pointer-events: none;
+    box-shadow: var(--team-ring) var(--team-color);
 }

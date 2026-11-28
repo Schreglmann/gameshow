@@ -31,10 +31,23 @@ export function sendFileStream(
   stream.once('error', fail);
   stream.once('open', () => {
     stream.off('error', fail);
-    pipeline(stream, res, (err) => {
-      // A client that hung up mid-stream is normal (seeking, skipping a question).
-      if (!err || (err as NodeJS.ErrnoException).code === 'ERR_STREAM_PREMATURE_CLOSE') return;
-      fail(err);
-    });
+    // The client may have hung up while the file was opening (a hover preview moving
+    // on, a skipped question). `pipeline` throws synchronously into a destroyed
+    // response on newer Node versions — thrown from this listener, that was an
+    // uncaughtException that took the server down. Close the file instead.
+    if (res.destroyed || res.writableEnded) {
+      stream.destroy();
+      return;
+    }
+    try {
+      pipeline(stream, res, (err) => {
+        // A client that hung up mid-stream is normal (seeking, skipping a question).
+        if (!err || (err as NodeJS.ErrnoException).code === 'ERR_STREAM_PREMATURE_CLOSE') return;
+        fail(err);
+      });
+    } catch (err) {
+      stream.destroy();
+      fail(err as Error);
+    }
   });
 }

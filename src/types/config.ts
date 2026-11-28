@@ -235,10 +235,19 @@ export interface CityCompassQuestion extends GmInfoField {
 export interface FilmStripeData {
   /** One `#rrggbb` per sampled moment, in film order. */
   colors: string[];
-  /** Number of time-lapse stills served by `GET /api/film-stripe/frame`. */
+  /** Number of stills served by `GET /api/film-stripe/frame` — the preview's fallback
+   *  when a thumbnail is missing. */
   frames: number;
   /** For each still, the index of its moment in `colors`. */
   framePositions: number[];
+  /** Sampled window in seconds — colour `i` was taken at `start + (end − start) · (i + 0.5) / colors.length`. */
+  start: number;
+  end: number;
+  /** Size of the hover-preview thumbnails served by `GET /api/film-stripe/thumb`; absent
+   *  on a stripe computed before them. */
+  thumbs?: { width: number; height: number };
+  /** When the stripe was computed — cache-buster of the thumbnail URLs. */
+  createdAt: string;
 }
 
 export interface FilmStripeQuestion extends GmInfoField {

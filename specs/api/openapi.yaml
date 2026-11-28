@@ -145,7 +145,7 @@ paths:
     get:
       operationId: frontend_getFilmStripeFrame
       tags: [frontend]
-      summary: One time-lapse still of a film stripe (film-stripe game)
+      summary: One still of a film stripe (film-stripe game)
       description: |
         Serves still `i` of the precomputed film stripe of the video at `path`. Read
         from the local cache only — the source video is never touched, so this works
@@ -161,6 +161,33 @@ paths:
           description: The JPEG still
           content:
             image/jpeg: { schema: { type: string, format: binary } }
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "404":
+          $ref: "#/components/responses/NotFound"
+
+  /api/film-stripe/thumb:
+    get:
+      operationId: frontend_getFilmStripeThumb
+      tags: [frontend]
+      summary: The frame one colour of a film stripe was taken from (film-stripe game)
+      description: |
+        Backs the hover preview of the stripe in the show and in the admin editor: a 720p
+        WebP (`stripe.thumbs` gives its size) of the frame colour `i` was computed from.
+        Read from the local cache only — works with the NAS unmounted. A stripe whose
+        thumbnails still sit in the legacy sprite sheet has it split on the first
+        request. 404 when the stripe was never computed or was computed before
+        thumbnails existed.
+        See [specs/games/film-stripe.md](../games/film-stripe.md).
+      parameters:
+        - { name: path, in: query, required: true, schema: { type: string }, description: "Video path relative to the videos asset root (no leading /videos/)." }
+        - { name: i, in: query, required: true, schema: { type: integer, minimum: 0 }, description: "Index of the colour in the stripe, 0-based." }
+        - { name: v, in: query, required: false, schema: { type: string }, description: "Cache-buster (the stripe's `createdAt`); ignored by the server. Responses are cacheable for good." }
+      responses:
+        "200":
+          description: The WebP thumbnail
+          content:
+            image/webp: { schema: { type: string, format: binary } }
         "400":
           $ref: "#/components/responses/BadRequest"
         "404":
@@ -2046,22 +2073,40 @@ paths:
                     description: "Map of video rel-path → stripe status."
                     additionalProperties:
                       type: object
-                      required: [ready, current, sourceReachable, frames, colors]
+                      required: [ready, current, sourceReachable, frames, colors, framePositions, start, end, thumbs, createdAt]
                       properties:
                         ready: { type: boolean, description: "A stripe is in the cache." }
                         current: { type: boolean, description: "The video file is unchanged since the stripe was computed. Also true when the file cannot be read right now." }
                         sourceReachable: { type: boolean, description: "The video file can be read right now (local or NAS)." }
-                        frames: { type: integer, description: "Number of time-lapse stills." }
+                        frames: { type: integer, description: "Number of stills." }
                         colors:
                           type: array
                           items: { type: string }
                           description: "The stripe as `#rrggbb` colours in film order; empty when not ready."
+                        framePositions:
+                          type: array
+                          items: { type: integer, minimum: 0 }
+                          description: "For each still, the index of its colour in `colors`."
+                        start: { type: number, description: "Start of the sampled window in seconds (0 when not ready)." }
+                        end: { type: number, description: "End of the sampled window in seconds. Colour `i` was taken at `start + (end − start) · (i + 0.5) / colors.length`." }
+                        thumbs:
+                          description: "Size of the hover-preview thumbnails served by `GET /api/film-stripe/thumb`. Null when not ready or computed before thumbnails existed."
+                          oneOf:
+                            - type: "null"
+                            - type: object
+                              required: [width, height]
+                              properties:
+                                width: { type: integer, minimum: 1 }
+                                height: { type: integer, minimum: 1 }
+                        createdAt:
+                          type: [string, "null"]
+                          description: "When the stripe was computed (ISO 8601); null when not ready. Passed as `v` to `film-stripe/thumb` so a recomputed stripe gets new thumbnail URLs."
 
   /api/backend/assets/videos/film-stripe/prepare:
     post:
       operationId: admin_filmStripePrepare
       tags: [admin]
-      summary: Compute film stripes (colour stripe + time-lapse stills) for videos
+      summary: Compute film stripes (colour stripe + preview frames) for videos
       description: |
         Samples each film at 240 moments, reduces every frame to its average colour and
         keeps every 5th frame as a still. Resolves each source from local or the NAS
@@ -4267,17 +4312,27 @@ components:
         A film reduced to colours. Added to each question by the server from the
         film-stripe cache; never present in an authored game file.
       type: object
-      required: [colors, frames, framePositions]
+      required: [colors, frames, framePositions, start, end, createdAt]
       properties:
         colors:
           type: array
           items: { type: string }
           description: "One `#rrggbb` per sampled moment, in film order."
-        frames: { type: integer, description: "Number of time-lapse stills served by `GET /api/film-stripe/frame`." }
+        frames: { type: integer, description: "Number of stills served by `GET /api/film-stripe/frame` (the preview's fallback)." }
         framePositions:
           type: array
           items: { type: integer }
           description: "For each still, the index of its moment in `colors`."
+        start: { type: number, description: "Start of the sampled window in seconds." }
+        end: { type: number, description: "End of the sampled window in seconds. Colour `i` was taken at `start + (end − start) · (i + 0.5) / colors.length`." }
+        thumbs:
+          type: object
+          description: "Size of the hover-preview thumbnails served by `GET /api/film-stripe/thumb`. Absent on a stripe computed before them."
+          required: [width, height]
+          properties:
+            width: { type: integer, minimum: 1 }
+            height: { type: integer, minimum: 1 }
+        createdAt: { type: string, description: "When the stripe was computed (ISO 8601). Passed as `v` to `film-stripe/thumb`." }
 
     FilmStripeQuestion:
       description: |

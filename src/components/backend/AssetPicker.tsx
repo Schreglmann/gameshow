@@ -16,6 +16,7 @@ import ImageSearchPanel, { ImageSearchFilterToggle } from './ImageSearchPanel';
 import YouTubeSearchPanel, { YouTubePreview } from './YouTubeSearchPanel';
 import { useUpload } from './UploadContext';
 import { getAllFolderPaths, RENDER_BOX_QUIZ } from './assetFolders';
+import { cachedVideoDuration, loadVideoDuration } from '@/utils/videoDuration';
 
 const IMAGE_CATEGORIES: AssetCategory[] = ['images'];
 const VIDEO_CATEGORIES: AssetCategory[] = ['videos'];
@@ -1096,27 +1097,17 @@ interface FieldProps {
 }
 
 function VideoInfo({ src }: { src: string }) {
-  const [duration, setDuration] = useState<number | null>(null);
+  const [loaded, setLoaded] = useState<{ src: string; duration: number | null } | null>(null);
+  const duration = loaded?.src === src ? loaded.duration : cachedVideoDuration(src);
 
-  // Load video metadata (moov atom) eagerly on mount. Browsers cap themselves at ~6
-  // concurrent fetches per host, so a long archive list warms its durations in the
-  // background over a few seconds. By the time the user scrolls anywhere the number is
-  // already there — an earlier IntersectionObserver-gated version caused a visible "…"
-  // placeholder flash whenever the user scrolled past a block faster than the fetch
-  // could complete.
+  // Load the duration eagerly on mount, so a long archive list warms its badges in the
+  // background (an earlier IntersectionObserver-gated version flashed "…" while
+  // scrolling). The reads go through a queue of at most two at a time, so they never
+  // take the connections the rest of the page needs — see utils/videoDuration.ts.
   useEffect(() => {
-    setDuration(null);
-    const video = document.createElement('video');
-    video.preload = 'metadata';
-    const onMeta = () => {
-      if (isFinite(video.duration)) setDuration(video.duration);
-    };
-    video.addEventListener('loadedmetadata', onMeta);
-    video.src = src;
-    return () => {
-      video.removeEventListener('loadedmetadata', onMeta);
-      video.src = '';
-    };
+    let cancelled = false;
+    void loadVideoDuration(src).then(d => { if (!cancelled) setLoaded({ src, duration: d }); });
+    return () => { cancelled = true; };
   }, [src]);
 
   const fmt = (s: number) => {
@@ -1126,7 +1117,10 @@ function VideoInfo({ src }: { src: string }) {
 
   return (
     <div className="video-info">
-      <span className="video-info-duration">🎬 {duration !== null ? fmt(duration) : '…'}</span>
+      {/* "–" when the file could not be read (NAS unmounted), "…" while waiting. */}
+      <span className="video-info-duration" title={duration === null && loaded?.src === src ? 'Dauer nicht lesbar (Video nicht erreichbar?)' : undefined}>
+        🎬 {duration !== null ? fmt(duration) : loaded?.src === src ? '–' : '…'}
+      </span>
     </div>
   );
 }

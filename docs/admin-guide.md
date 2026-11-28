@@ -570,7 +570,7 @@ See [GAME_TYPES.md](../GAME_TYPES.md) for the field reference and [specs/games/v
 
 ### Filmstreifen (Film Stripe)
 
-A whole film shown as one stripe of colours, left to right in film order. Teams name the film. The hint is the film as a short time-lapse.
+A whole film shown as one stripe of colours, left to right in film order. Teams name the film. After the reveal, the frame behind each colour can be shown.
 
 **Each question has:**
 - **Video** — the film. Picking it fills in the answer from the file name
@@ -578,9 +578,9 @@ A whole film shown as one stripe of colours, left to right in film order. Teams 
 - **Frage** *(optional)* — a custom prompt (defaults to *"Welcher Film ist das?"*)
 - **Antwort-Bild** *(optional)* — shown with the answer; the film poster works well
 
-**Streifen berechnen.** The stripe is not computed during the show. Press **Streifen berechnen** above the questions once the films are chosen: the server samples every film and stores the stripe and the time-lapse stills locally. This takes up to a few minutes per film (about three for a 4K film on the local disk, longer from the NAS); the progress bar shows the film being worked on, and the job also appears in the System tab. Films that already have a current stripe are skipped.
+**Streifen berechnen.** The stripe is not computed during the show. Press **Streifen berechnen** above the questions once the films are chosen: the server samples every film and stores the stripe and the preview frames locally. This takes up to a few minutes per film (about three for a 4K film on the local disk, longer from the NAS); the progress bar shows the film being worked on, and the job also appears in the System tab. Films that already have a current stripe are skipped.
 
-Under each video field you see the stripe as a thin preview. *"kein Streifen berechnet"* means the film will show a notice on stage instead of a stripe. *"Streifen veraltet"* means the video file was replaced since — compute again.
+Under each video field you see the stripe as a thin preview. Point at or click a colour (on touch: tap, or hold and slide) to see the frame it was taken from (720p), the colour computed from it, and where in the film it is. The same works on the stripe in the show and on the gamemaster card (where it also shows the frame large on the show) — but there only after the answer is revealed. *"kein Streifen berechnet"* means the film will show a notice on stage instead of a stripe. *"Streifen veraltet"* means the video file was replaced since, or the stripe was computed by an older version — compute again. A stripe from before the hover preview existed shows the nearest still until it is computed again.
 
 Once computed, the game runs without the video files: you can prepare at home with the NAS mounted and play at the venue without it.
 

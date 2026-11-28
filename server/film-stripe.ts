@@ -12,6 +12,8 @@
  *
  *   <videoCacheBase>/film-stripe/<slug>/stripe.json   colours + bookkeeping
  *   <videoCacheBase>/film-stripe/<slug>/frame-NN.jpg  time-lapse stills
+ *   <videoCacheBase>/film-stripe/<slug>/thumb-NNN.webp every sampled frame at preview
+ *                                                     size (admin hover preview)
  *
  * The cache is local-only, like the random-frame cache. This module does no NAS
  * I/O of its own: the caller resolves the source path and stats it through the
@@ -19,18 +21,28 @@
  */
 import { spawn } from 'child_process';
 import type { ChildProcess, SpawnOptions } from 'child_process';
-import { mkdir, readFile, readdir, rename, rm, writeFile } from 'fs/promises';
+import { access, mkdir, readFile, readdir, rename, rm, writeFile } from 'fs/promises';
 import path from 'path';
-import sharp from 'sharp';
+import sharp, { type Sharp } from 'sharp';
 
 /** Bump when the sampling or the colour method changes. An older stripe is still read
  *  (the show keeps it) but counts as outdated; a newer one reads as absent.
- *  1 = plain average colour, 2 = saturation-weighted colour. */
-export const FILM_STRIPE_VERSION = 2;
+ *  1 = plain average colour, 2 = saturation-weighted colour, 3 = adds hover-preview
+ *  thumbnails (240 px), 4 = thumbnails at 480p, 5 = thumbnails at 720p. */
+export const FILM_STRIPE_VERSION = 5;
 export const FILM_STRIPE_COLUMNS = 240;
 /** Every n-th sampled frame is kept as a time-lapse still (240 / 5 = 48 stills). */
 export const FILM_STRIPE_FRAME_EVERY = 5;
-export const FILM_STRIPE_FRAME_WIDTH = 640;
+/** Width every sampled frame is decoded at: 720p, the size of the hover preview. The
+ *  time-lapse stills are these frames as they come. */
+export const FILM_STRIPE_FRAME_WIDTH = 1280;
+/** Width of a hover-preview thumbnail: 720p (1280 × 720 for 16:9, less high for wider
+ *  films) — about the size the show displays it at on a 1080p projector. */
+export const FILM_STRIPE_THUMB_WIDTH = 1280;
+/** WebP quality of a thumbnail — some 30–70 KB at 720p, so a hover loads in milliseconds. */
+const THUMB_QUALITY = 60;
+/** The one-file sprite sheet of the first version-3 builds; split into thumbnails on first use. */
+export const FILM_STRIPE_LEGACY_SPRITE = 'thumbs.jpg';
 /** The sampled window, as fractions of the runtime: skips studio logos and most of the credits. */
 export const FILM_STRIPE_START_FRAC = 0.03;
 export const FILM_STRIPE_END_FRAC = 0.93;
@@ -51,6 +63,15 @@ export interface FilmStripeSource {
   size: number;
 }
 
+/** Size of the hover-preview thumbnails (`thumb-NNN.webp`, one per colour). `columns`
+ *  is set only on a stripe whose thumbnails still sit in the legacy sprite sheet
+ *  (tile `i` at column `i % columns`, row `floor(i / columns)`). */
+export interface FilmStripeThumbs {
+  width: number;
+  height: number;
+  columns?: number;
+}
+
 export interface FilmStripeManifest {
   version: number;
   /** One `#rrggbb` per sampled moment, in film order. */
@@ -59,6 +80,8 @@ export interface FilmStripeManifest {
   frames: number;
   /** For each still, the index of its moment in `colors`. */
   framePositions: number[];
+  /** The thumbnail sprite; absent on stripes computed before version 3. */
+  thumbs?: FilmStripeThumbs;
   /** The source file the stripe was computed from — compared to detect a replaced video. */
   source: FilmStripeSource;
   /** Sampled window in seconds. */
@@ -72,6 +95,13 @@ export interface FilmStripeData {
   colors: string[];
   frames: number;
   framePositions: number[];
+  /** Sampled window in seconds — for the timecode of the hover preview. */
+  start: number;
+  end: number;
+  /** Size of the hover-preview thumbnails; absent on a stripe computed before them. */
+  thumbs?: { width: number; height: number };
+  /** When the stripe was computed — cache-buster of the thumbnail URLs. */
+  createdAt: string;
 }
 
 /**
@@ -208,7 +238,101 @@ function isManifest(value: unknown): value is FilmStripeManifest {
     && (m.colors as unknown[]).every(c => typeof c === 'string' && /^#[0-9a-f]{6}$/i.test(c))
     && typeof m.frames === 'number' && m.frames >= 0
     && Array.isArray(m.framePositions) && m.framePositions.length === m.frames
-    && typeof m.source === 'object' && m.source !== null;
+    && typeof m.source === 'object' && m.source !== null
+    && (m.thumbs === undefined || isThumbs(m.thumbs));
+}
+
+function isThumbs(value: unknown): value is FilmStripeThumbs {
+  if (!value || typeof value !== 'object') return false;
+  const t = value as Record<string, unknown>;
+  const positiveInt = (v: unknown): boolean => typeof v === 'number' && Number.isInteger(v) && v > 0;
+  return positiveInt(t.width) && positiveInt(t.height) && (t.columns === undefined || positiveInt(t.columns));
+}
+
+export function filmStripeThumbName(index: number): string {
+  return `thumb-${String(index).padStart(3, '0')}.webp`;
+}
+
+/** One frame as a hover-preview thumbnail: `width` × `height`, cropped to that box. */
+function encodeThumb(image: Sharp, width: number, height: number): Promise<Buffer> {
+  return image.resize(width, height, { fit: 'cover' }).removeAlpha().toColourspace('srgb')
+    .webp({ quality: THUMB_QUALITY }).toBuffer();
+}
+
+/**
+ * Every frame of a stripe as a small WebP of `width` px, in film order — the admin
+ * hover preview loads one of them at a time. The height follows the first readable
+ * frame's aspect ratio and every frame is cropped to that box (a film keeps one aspect
+ * ratio, so nothing is lost). An unreadable frame (`null`) repeats the thumbnail before
+ * it, as its colour does. Null when no frame is readable.
+ */
+export async function buildThumbnails(
+  frames: readonly (Buffer | null)[],
+  width: number = FILM_STRIPE_THUMB_WIDTH,
+): Promise<{ images: Buffer[]; thumbs: FilmStripeThumbs } | null> {
+  const first = frames.find((f): f is Buffer => f !== null);
+  if (!first) return null;
+  const meta = await sharp(first).metadata();
+  const aspect = meta.width && meta.height ? meta.height / meta.width : 9 / 16;
+  const height = Math.max(1, Math.min(width * 4, Math.round(width * aspect)));
+
+  const images: Buffer[] = [];
+  // Before the first readable frame there is no thumbnail before; take the first one.
+  let previous = await encodeThumb(sharp(first), width, height);
+  for (const frame of frames) {
+    if (frame) previous = await encodeThumb(sharp(frame), width, height);
+    images.push(previous);
+  }
+  return { images, thumbs: { width, height } };
+}
+
+/** Sprite splits in flight, by stripe directory — the first hovers of a film share one. */
+const spriteSplits = new Map<string, Promise<void>>();
+
+/**
+ * Cut the legacy sprite sheet of a stripe into `thumb-NNN.webp` files and delete it.
+ * One decode of the sheet for all frames; no seek into the video.
+ */
+async function splitLegacySprite(dir: string, thumbs: Required<FilmStripeThumbs>, count: number): Promise<void> {
+  const sheet = await readFile(path.join(dir, FILM_STRIPE_LEGACY_SPRITE));
+  const decoded = await sharp(sheet).removeAlpha().raw().toBuffer({ resolveWithObject: true });
+  const raw = { width: decoded.info.width, height: decoded.info.height, channels: decoded.info.channels };
+  for (let i = 0; i < count; i++) {
+    const tile = sharp(decoded.data, { raw }).extract({
+      left: (i % thumbs.columns) * thumbs.width,
+      top: Math.floor(i / thumbs.columns) * thumbs.height,
+      width: thumbs.width,
+      height: thumbs.height,
+    });
+    await writeFile(path.join(dir, filmStripeThumbName(i)), await encodeThumb(tile, thumbs.width, thumbs.height));
+  }
+  await rm(path.join(dir, FILM_STRIPE_LEGACY_SPRITE), { force: true });
+}
+
+/**
+ * Path of thumbnail `index` of a stripe, or null when there is none. A stripe from the
+ * first version-3 builds keeps its thumbnails in one sprite sheet; that sheet is split
+ * into thumbnail files on the first request, so those stripes need no recompute.
+ */
+export async function filmStripeThumbPath(dir: string, manifest: FilmStripeManifest, index: number): Promise<string | null> {
+  if (!manifest.thumbs || !Number.isInteger(index) || index < 0 || index >= manifest.colors.length) return null;
+  const file = path.join(dir, filmStripeThumbName(index));
+  if (await access(file).then(() => true, () => false)) return file;
+
+  const { columns } = manifest.thumbs;
+  if (!columns) return null;
+  let split = spriteSplits.get(dir);
+  if (!split) {
+    split = splitLegacySprite(dir, { ...manifest.thumbs, columns }, manifest.colors.length);
+    spriteSplits.set(dir, split);
+    void split.catch(() => undefined).finally(() => spriteSplits.delete(dir));
+  }
+  try {
+    await split;
+  } catch {
+    return null;
+  }
+  return await access(file).then(() => file, () => null);
 }
 
 /** The cached stripe of a video, or null when none (or a corrupt one, or one from a newer
@@ -224,7 +348,15 @@ export async function readFilmStripe(dir: string): Promise<FilmStripeManifest | 
 
 /** The part of a manifest the show gets. */
 export function toFilmStripeData(manifest: FilmStripeManifest): FilmStripeData {
-  return { colors: manifest.colors, frames: manifest.frames, framePositions: manifest.framePositions };
+  return {
+    colors: manifest.colors,
+    frames: manifest.frames,
+    framePositions: manifest.framePositions,
+    start: manifest.start,
+    end: manifest.end,
+    ...(manifest.thumbs ? { thumbs: { width: manifest.thumbs.width, height: manifest.thumbs.height } } : {}),
+    createdAt: manifest.createdAt,
+  };
 }
 
 /**
@@ -359,6 +491,8 @@ export async function buildFilmStripe(options: BuildFilmStripeOptions): Promise<
 
   try {
     const colors: (string | null)[] = new Array<string | null>(columns).fill(null);
+    // Every decoded frame, kept until the sprite is built: 240 JPEGs of ≤ 640 px.
+    const frames: (Buffer | null)[] = new Array<Buffer | null>(columns).fill(null);
     const stills = new Map<number, Buffer>();
     let done = 0;
     let failed = 0;
@@ -370,6 +504,7 @@ export async function buildFilmStripe(options: BuildFilmStripeOptions): Promise<
         try {
           const frame = await options.extractFrame(timestamps[i]!);
           colors[i] = await frameColor(frame);
+          frames[i] = frame;
           if (i % frameEvery === 0) stills.set(i, frame);
         } catch {
           failed++;
@@ -397,11 +532,19 @@ export async function buildFilmStripe(options: BuildFilmStripeOptions): Promise<
       await writeFile(path.join(tmpDir, filmStripeFrameName(n)), stills.get(framePositions[n]!)!);
     }
 
+    const thumbnails = await buildThumbnails(frames);
+    if (thumbnails) {
+      for (let i = 0; i < thumbnails.images.length; i++) {
+        await writeFile(path.join(tmpDir, filmStripeThumbName(i)), thumbnails.images[i]!);
+      }
+    }
+
     const manifest: FilmStripeManifest = {
       version: FILM_STRIPE_VERSION,
       colors: filled,
       frames: framePositions.length,
       framePositions,
+      ...(thumbnails ? { thumbs: thumbnails.thumbs } : {}),
       source: options.source,
       start,
       end,

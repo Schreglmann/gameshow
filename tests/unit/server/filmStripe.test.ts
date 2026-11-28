@@ -16,6 +16,9 @@ import {
   filmStripeWindow,
   isFilmStripeCurrent,
   boostChroma,
+  buildThumbnails,
+  filmStripeThumbName,
+  filmStripeThumbPath,
   frameColor,
   readFilmStripe,
   rgbToHex,
@@ -192,13 +195,20 @@ describe('buildFilmStripe', () => {
     expect(manifest.source).toEqual(SOURCE);
 
     const files = (await readdir(dir)).sort();
-    expect(files).toEqual(['frame-00.jpg', 'frame-01.jpg', 'frame-02.jpg', 'frame-03.jpg', 'stripe.json']);
+    const thumbNames = Array.from({ length: 20 }, (_, i) => filmStripeThumbName(i));
+    expect(files).toEqual(['frame-00.jpg', 'frame-01.jpg', 'frame-02.jpg', 'frame-03.jpg', 'stripe.json', ...thumbNames].sort());
+
+    // Every sample as a WebP at 720p, the size of the hover preview.
+    expect(manifest.thumbs).toEqual({ width: 1280, height: 720 });
+    const thumb = await sharp(path.join(dir, 'thumb-019.webp')).metadata();
+    expect([thumb.format, thumb.width, thumb.height]).toEqual(['webp', 1280, 720]);
 
     // Round-trips through the reader, and the show gets only what it needs.
     const read = await readFilmStripe(dir);
     expect(read).toEqual(manifest);
     expect(toFilmStripeData(read!)).toEqual({
       colors: manifest.colors, frames: 4, framePositions: [0, 5, 10, 15],
+      start: manifest.start, end: manifest.end, thumbs: { width: 1280, height: 720 }, createdAt: manifest.createdAt,
     });
   });
 
@@ -293,7 +303,7 @@ describe('attachFilmStripes', () => {
     expect(result[0]!.stripe?.frames).toBe(2);
     expect(result[0]!.stripe?.framePositions).toEqual([0, 5]);
     // The bookkeeping (source file, window) stays on the server.
-    expect(Object.keys(result[0]!.stripe!).sort()).toEqual(['colors', 'framePositions', 'frames']);
+    expect(Object.keys(result[0]!.stripe!).sort()).toEqual(['colors', 'createdAt', 'end', 'framePositions', 'frames', 'start', 'thumbs']);
 
     expect(result[1]).toEqual(questions[1]);
     expect(result[2]).toEqual(questions[2]);
@@ -330,7 +340,7 @@ describe('createFrameExtractor', () => {
     expect(args.indexOf('-noaccurate_seek')).toBeLessThan(args.indexOf('-i'));
     expect(args[args.indexOf('-ss') + 1]).toBe('61.500');
     expect(args[args.indexOf('-i') + 1]).toBe('/videos/Film.mkv');
-    expect(args[args.indexOf('-vf') + 1]).toBe("scale='min(640,iw)':-2");
+    expect(args[args.indexOf('-vf') + 1]).toBe("scale='min(1280,iw)':-2");
   });
 
   it('tone-maps an HDR source after scaling it down', () => {
@@ -342,7 +352,7 @@ describe('createFrameExtractor', () => {
     });
     void extract(1).catch(() => undefined);
     proc.emit('close', 1);
-    expect(args[args.indexOf('-vf') + 1]).toBe("scale='min(640,iw)':-2,tonemap=hable");
+    expect(args[args.indexOf('-vf') + 1]).toBe("scale='min(1280,iw)':-2,tonemap=hable");
   });
 
   it('rejects on a spawn error instead of leaving it unhandled', async () => {
@@ -383,5 +393,66 @@ describe('createFrameExtractor', () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+});
+
+describe('thumbnails', () => {
+  /** Mean RGB of an encoded image. */
+  async function meanColor(image: Buffer | string): Promise<number[]> {
+    const { channels } = await sharp(image).stats();
+    return channels.slice(0, 3).map(c => Math.round(c.mean));
+  }
+
+  it('encodes every frame as a small WebP, the height following the first frame', async () => {
+    const red = await solidFrame(230, 10, 10);
+    const blue = await solidFrame(10, 10, 230);
+    const result = await buildThumbnails([red, blue], 32);
+    expect(result!.thumbs).toEqual({ width: 32, height: 18 });
+    const meta = await sharp(result!.images[1]!).metadata();
+    expect([meta.format, meta.width, meta.height]).toEqual(['webp', 32, 18]);
+    expect((await meanColor(result!.images[1]!))[2]).toBeGreaterThan(180);
+  });
+
+  it('repeats the thumbnail before an unreadable frame, and the first one before any', async () => {
+    const red = await solidFrame(230, 10, 10);
+    const blue = await solidFrame(10, 10, 230);
+    const result = await buildThumbnails([null, blue, null, red], 32);
+    const colors = await Promise.all(result!.images.map(meanColor));
+    expect(colors[0]![2]).toBeGreaterThan(180); // nothing before: the first readable (blue)
+    expect(colors[2]![2]).toBeGreaterThan(180); // the one before (blue)
+    expect(colors[3]![0]).toBeGreaterThan(180);
+  });
+
+  it('is null when no frame is readable', async () => {
+    expect(await buildThumbnails([null, null], 32)).toBeNull();
+  });
+
+  it('splits a legacy sprite sheet into thumbnails on first use, and deletes the sheet', async () => {
+    const dir = path.join(tmp, 'legacy');
+    await mkdir(dir, { recursive: true });
+    // 3 tiles of 32 × 18, 2 per row: red, blue / green.
+    const tile = (r: number, g: number, b: number) => sharp({ create: { width: 32, height: 18, channels: 3, background: { r, g, b } } }).png().toBuffer();
+    const sheet = await sharp({ create: { width: 64, height: 36, channels: 3, background: { r: 0, g: 0, b: 0 } } })
+      .composite([
+        { input: await tile(230, 10, 10), left: 0, top: 0 },
+        { input: await tile(10, 10, 230), left: 32, top: 0 },
+        { input: await tile(10, 230, 10), left: 0, top: 18 },
+      ]).jpeg().toBuffer();
+    await writeFile(path.join(dir, 'thumbs.jpg'), sheet);
+    const manifest = {
+      version: FILM_STRIPE_VERSION, colors: ['#ff0000', '#0000ff', '#00ff00'], frames: 0, framePositions: [],
+      thumbs: { width: 32, height: 18, columns: 2 }, source: SOURCE, start: 0, end: 1, createdAt: '',
+    } as FilmStripeManifest;
+
+    const [blue, green] = await Promise.all([filmStripeThumbPath(dir, manifest, 1), filmStripeThumbPath(dir, manifest, 2)]);
+    expect((await meanColor(blue!))[2]).toBeGreaterThan(180);
+    expect((await meanColor(green!))[1]).toBeGreaterThan(180);
+    expect((await readdir(dir)).sort()).toEqual(['thumb-000.webp', 'thumb-001.webp', 'thumb-002.webp']);
+    expect(await filmStripeThumbPath(dir, manifest, 3)).toBeNull();
+  });
+
+  it('has no thumbnail for a stripe computed before thumbnails existed', async () => {
+    const manifest = { version: 2, colors: ['#ff0000'], frames: 0, framePositions: [], source: SOURCE } as unknown as FilmStripeManifest;
+    expect(await filmStripeThumbPath(tmp, manifest, 0)).toBeNull();
   });
 });

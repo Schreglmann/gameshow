@@ -112,8 +112,8 @@ import { installCrashHandlers, readLastCrash, STARTED_AT } from './crash-log.js'
 import { sendFileStream } from './send-file-stream.js';
 import {
   attachFilmStripes, buildFilmStripe, createFrameExtractor, filmStripeDir, filmStripeFrameName,
-  isFilmStripeCurrent, readFilmStripe,
-  type FilmStripeManifest, type FilmStripeSource,
+  isFilmStripeCurrent, readFilmStripe, filmStripeThumbPath,
+  type FilmStripeManifest, type FilmStripeSource, type FilmStripeThumbs,
 } from './film-stripe.js';
 
 // Before anything else runs: an uncaught exception is written to logs/crash.log
@@ -3598,13 +3598,37 @@ app.get('/api/film-stripe/frame', (req, res) => {
   sendFileStream(res, file);
 });
 
+// GET /api/film-stripe/thumb?path=<rel>&i=<n> — the frame colour `i` of a prepared stripe
+// was taken from, as a 480p WebP (hover preview in the show and the admin). Cache only:
+// works with the NAS unmounted.
+app.get('/api/film-stripe/thumb', async (req, res) => {
+  const relPath = typeof req.query.path === 'string' ? req.query.path : '';
+  const index = Number.parseInt(String(req.query.i ?? ''), 10);
+  if (!relPath || !isSafePath(relPath) || !Number.isInteger(index) || index < 0 || index > 9999) {
+    return res.status(400).send('Invalid params');
+  }
+  const dir = filmStripeDirFor(relPath);
+  const manifest = await readFilmStripe(dir);
+  const file = manifest ? await filmStripeThumbPath(dir, manifest, index) : null;
+  if (!file) return res.status(404).send('Thumbnail not available');
+  res.setHeader('Content-Type', 'image/webp');
+  // The URL carries the stripe's `createdAt`: a recomputed stripe gets new URLs, so a
+  // thumbnail never changes under its URL.
+  res.setHeader('Cache-Control', 'private, max-age=31536000, immutable');
+  sendFileStream(res, file);
+});
+
 // GET /api/backend/assets/videos/film-stripe/status?paths=a|b
-// → { status: { [path]: { ready, current, sourceReachable, frames, colors } } }
+// → { status: { [path]: { ready, current, sourceReachable, frames, colors, framePositions,
+//     start, end, thumbs, createdAt } } }
 // `current` is false when the video file changed since the stripe was computed.
 app.get('/api/backend/assets/videos/film-stripe/status', async (req, res) => {
   const raw = typeof req.query.paths === 'string' ? req.query.paths : '';
   const paths = [...new Set(raw.split('|').filter(p => p && isSafePath(p)))];
-  const status: Record<string, { ready: boolean; current: boolean; sourceReachable: boolean; frames: number; colors: string[] }> = {};
+  const status: Record<string, {
+    ready: boolean; current: boolean; sourceReachable: boolean; frames: number; colors: string[];
+    framePositions: number[]; start: number; end: number; thumbs: Pick<FilmStripeThumbs, 'width' | 'height'> | null; createdAt: string | null;
+  }> = {};
   await Promise.all(paths.map(async relPath => {
     const manifest = await readFilmStripe(filmStripeDirFor(relPath));
     const fullPath = await resolveVideoPathWithNas(relPath);
@@ -3615,6 +3639,11 @@ app.get('/api/backend/assets/videos/film-stripe/status', async (req, res) => {
       sourceReachable: source !== null,
       frames: manifest?.frames ?? 0,
       colors: manifest?.colors ?? [],
+      framePositions: manifest?.framePositions ?? [],
+      start: manifest?.start ?? 0,
+      end: manifest?.end ?? 0,
+      thumbs: manifest?.thumbs ? { width: manifest.thumbs.width, height: manifest.thumbs.height } : null,
+      createdAt: manifest?.createdAt ?? null,
     };
   }));
   res.json({ status });

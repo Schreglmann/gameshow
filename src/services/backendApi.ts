@@ -808,7 +808,7 @@ export async function getRandomFramePrerenderStatus(keys: string[]): Promise<Rec
   return data.status ?? {};
 }
 
-// ── Film stripes (precomputed colour stripe + time-lapse for the Filmstreifen game) ──
+// ── Film stripes (precomputed colour stripe + preview frames for the Filmstreifen game) ──
 
 export interface FilmStripeStatus {
   /** A stripe is in the cache. */
@@ -820,7 +820,17 @@ export interface FilmStripeStatus {
   frames: number;
   /** The stripe's colours, for a preview. Empty when not ready. */
   colors: string[];
+  /** For each still, the index of its colour. */
+  framePositions: number[];
+  /** Sampled window in seconds — colour `i` was taken at `start + (end − start) · (i + 0.5) / colors.length`. */
+  start: number;
+  end: number;
+  /** Size of the hover-preview thumbnails (one per colour); null on stripes computed before they existed. */
+  thumbs: { width: number; height: number } | null;
+  /** When the stripe was computed; null when not ready. Cache-buster for the thumbnail URLs. */
+  createdAt: string | null;
 }
+
 
 export interface FilmStripePrepareEvent {
   /** First event: the background task the run is tracked under in `system-status`. */

@@ -8,6 +8,7 @@ import MoveQuestionButton from './MoveQuestionButton';
 import { stripTrailingEmpty } from './ghostRow';
 import { useConfirm } from '../ConfirmContext';
 import FilmStripeBar from '@/components/common/FilmStripeBar';
+import FilmFramePreview from '@/components/common/FilmFramePreview';
 import { getFilmStripeStatus, prepareFilmStripes, type FilmStripeStatus, type SystemStatusResponse } from '@/services/backendApi';
 import { useWsChannel } from '@/services/useBackendSocket';
 import { formatDuration } from '@/utils/formatDuration';
@@ -252,7 +253,7 @@ export default function FilmStripeForm({ questions, onChange, otherInstances, on
           className="be-btn-primary"
           onClick={compute}
           disabled={running || videoPaths.length === 0}
-          title="Berechnet Farbstreifen und Zeitraffer für jeden Film. Dauert pro Film einige Minuten und muss vor der Show erledigt sein."
+          title="Berechnet Farbstreifen und Vorschaubilder für jeden Film. Dauert pro Film einige Minuten und muss vor der Show erledigt sein."
           style={{ display: 'inline-flex', alignItems: 'center', gap: 8 }}
         >
           <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><rect x="3" y="5" width="18" height="14" rx="2" /><line x1="8" y1="5" x2="8" y2="19" /><line x1="13" y1="5" x2="13" y2="19" /><line x1="17" y1="5" x2="17" y2="19" /></svg>
@@ -364,7 +365,13 @@ export default function FilmStripeForm({ questions, onChange, otherInstances, on
               {!isVirtual && q.video && (
                 st?.ready ? (
                   <div style={{ marginTop: 6 }}>
-                    <FilmStripeBar colors={st.colors} className="film-stripe-bar--fit" />
+                    <FilmStripeBar
+                      colors={st.colors}
+                      className="film-stripe-bar--fit"
+                      previewWidth={st.thumbs?.width}
+                      previewAspect={st.thumbs ? st.thumbs.width / st.thumbs.height : undefined}
+                      renderPreview={index => <FilmFramePreview path={relVideo(q.video)} stripe={st} index={index} />}
+                    />
                     {!st.current && (
                       <span
                         title="Die Videodatei wurde seit der Berechnung geändert, oder der Streifen stammt von einem älteren Verfahren"

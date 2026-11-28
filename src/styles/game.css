@@ -2148,10 +2148,8 @@ textarea {
     margin: clamp(8px, 1.6vw, 16px) 0;
 }
 
-/* The stripe is the whole picture while it is the only thing on stage, and steps
- * back to a timeline once the time-lapse plays above it. The height is a share of
- * the viewport, not of the width: on a wide projector a width-based stripe would
- * push the answer off the screen. */
+/* The stripe is the whole picture. Its height is a share of the viewport, not of the
+ * width: on a wide projector a width-based stripe would push the answer off the screen. */
 .film-stripe-bar {
     --film-stripe-height: clamp(96px, 26vh, 300px);
 
@@ -2163,28 +2161,16 @@ textarea {
     /* Shows through only if a colour is transparent or the SVG fails to paint. */
     background: rgba(var(--glass-rgb), 0.08);
     box-shadow: 0 0 0 1px rgba(var(--card-text-rgb, var(--text-rgb)), 0.18);
-    transition: height 360ms ease-in-out;
-}
-
-.film-stripe-stage--timelapse .film-stripe-bar {
-    --film-stripe-height: clamp(40px, 8vh, 96px);
 }
 
 .film-stripe-bar__colors {
     display: block;
     width: 100%;
     height: 100%;
-    /* Wipe in from the left — the film runs once across the screen. */
-    animation: film-stripe-wipe 5s linear backwards;
 }
 
-@keyframes film-stripe-wipe {
-    from { clip-path: inset(0 100% 0 0); }
-    to { clip-path: inset(0 0 0 0); }
-}
-
-/* Position of the still that is on screen. Light with a dark outline, so it reads
- * on a bright and on a dark stretch of film alike. */
+/* A position on the stripe (the hovered colour, the frame of the large preview). Light
+ * with a dark outline, so it reads on a bright and on a dark stretch of film alike. */
 .film-stripe-bar__marker {
     position: absolute;
     top: 0;
@@ -2196,33 +2182,10 @@ textarea {
     pointer-events: none;
 }
 
-.film-stripe-timelapse {
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    width: 100%;
-    /* Reserve the frame's box before the first still arrives, so the stripe below
-     * does not jump when it does. */
-    aspect-ratio: 16 / 9;
-    max-height: min(46vh, 560px);
-}
-
-.film-stripe-timelapse__frame {
-    max-width: 100%;
-    max-height: 100%;
-    border-radius: var(--radius-md, 10px);
-    object-fit: contain;
-    user-select: none;
-}
-
-.film-stripe-timelapse__loading,
 .film-stripe-missing {
     font-size: clamp(0.95em, 1.8vw, 1.2em);
     color: rgba(var(--card-text-rgb, var(--text-rgb)), max(0.7, var(--text-fade-floor, 0)));
     text-align: center;
-}
-
-.film-stripe-missing {
     width: 100%;
     padding: clamp(18px, 4vw, 40px) clamp(12px, 3vw, 24px);
     border: 1px dashed rgba(var(--card-text-rgb, var(--text-rgb)), 0.3);
@@ -2232,21 +2195,180 @@ textarea {
 /* Scoped override for the admin preview: a thin strip under the video field. */
 .film-stripe-bar.film-stripe-bar--fit {
     --film-stripe-height: 34px;
-    transition: none;
 }
 
-.film-stripe-bar--fit .film-stripe-bar__colors {
-    animation: none;
+/* Hover preview (FilmStripeBar `renderPreview`). The popover sits outside the
+ * stripe, whose `overflow: hidden` would clip it. */
+.film-stripe-hover {
+    position: relative;
+    cursor: crosshair;
+    /* Touch: a horizontal slide scrubs the preview, a vertical one still scrolls the
+     * page. No text selection or long-press menu while a finger holds the stripe. */
+    touch-action: pan-y;
+    -webkit-user-select: none;
+    user-select: none;
+    -webkit-touch-callout: none;
 }
 
-@media (prefers-reduced-motion: reduce) {
-    .film-stripe-bar__colors {
-        animation: none;
-    }
+.film-stripe-bar__marker--hover {
+    width: 2px;
+    margin-left: -1px;
+    box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.7);
+}
 
-    .film-stripe-bar {
-        transition: none;
-    }
+.film-stripe-hover__popover {
+    position: absolute;
+    z-index: 20;
+    box-sizing: border-box;
+    padding: 4px;
+    border-radius: 8px;
+    background: rgba(10, 10, 14, 0.92);
+    box-shadow: 0 6px 24px rgba(0, 0, 0, 0.45), 0 0 0 1px rgba(255, 255, 255, 0.12);
+    pointer-events: none;
+}
+
+/* FilmStripeBar picks the side with more room (previewPlacement). */
+.film-stripe-hover__popover--above {
+    bottom: calc(100% + 6px);
+}
+
+.film-stripe-hover__popover--below {
+    top: calc(100% + 6px);
+}
+
+/* Content of the popover (FilmFramePreview): the frame a colour was taken from. */
+.film-stripe-frame-preview {
+    width: 100%;
+}
+
+.film-stripe-frame-preview__image {
+    display: block;
+    width: 100%;
+    border-radius: 5px;
+    background-repeat: no-repeat;
+    object-fit: cover;
+}
+
+.film-stripe-frame-preview__caption {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    padding: 4px 2px 0;
+    font-size: 12px;
+    line-height: 1.3;
+    color: rgba(255, 255, 255, 0.85);
+}
+
+.film-stripe-frame-preview__image--empty {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    background: rgba(255, 255, 255, 0.06);
+    font-size: 12px;
+    color: rgba(255, 255, 255, 0.6);
+}
+
+.film-stripe-frame-preview__frame {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+}
+
+/* The next frame loads hidden on top; it is swapped in once it has arrived. */
+.film-stripe-frame-preview__frame--next {
+    opacity: 0;
+}
+
+.film-stripe-frame-preview__meta {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+}
+
+.film-stripe-frame-preview__color {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+    font-size: 11px;
+    color: rgba(255, 255, 255, 0.75);
+}
+
+.film-stripe-frame-preview__swatch {
+    width: 28px;
+    height: 14px;
+    border-radius: 3px;
+    box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.35);
+}
+
+.film-stripe-frame-preview__hint {
+    color: rgba(255, 255, 255, 0.55);
+}
+
+/* The show's large hover preview (FilmStripeStagePreview): centred below the header,
+ * as big as the screen allows. `--film-preview-top` (header bottom) and
+ * `--film-preview-aspect` (thumbnail width / height) are set inline. 170 px is what the
+ * card needs besides the image: paddings, caption and the thin stripe. */
+.film-stripe-stage-preview {
+    position: fixed;
+    inset: var(--film-preview-top, 0px) 0 0 0;
+    z-index: 150;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: clamp(8px, 2vh, 24px);
+    pointer-events: none;
+}
+
+.film-stripe-stage-preview--inline {
+    position: static;
+    padding: 0;
+}
+
+.film-stripe-stage-preview__card {
+    display: flex;
+    flex-direction: column;
+    gap: clamp(6px, 1vh, 10px);
+    box-sizing: border-box;
+    width: min(94vw, calc((100dvh - var(--film-preview-top, 0px) - 170px) * var(--film-preview-aspect, 1.7778)));
+    padding: clamp(6px, 0.8vw, 10px);
+    border-radius: var(--radius-md, 12px);
+    background: rgba(10, 10, 14, 0.94);
+    box-shadow: 0 18px 60px rgba(0, 0, 0, 0.6), 0 0 0 1px rgba(255, 255, 255, 0.14);
+}
+
+.film-stripe-stage-preview--inline .film-stripe-stage-preview__card {
+    width: min(100%, 640px);
+}
+
+.film-stripe-frame-preview--stage .film-stripe-frame-preview__image {
+    border-radius: 8px;
+}
+
+.film-stripe-frame-preview--stage .film-stripe-frame-preview__caption {
+    font-size: clamp(14px, 1.6vw, 24px);
+}
+
+.film-stripe-frame-preview--stage .film-stripe-frame-preview__color {
+    font-size: clamp(12px, 1.3vw, 20px);
+}
+
+.film-stripe-frame-preview--stage .film-stripe-frame-preview__swatch {
+    width: clamp(28px, 3vw, 48px);
+    height: clamp(14px, 1.5vw, 24px);
+}
+
+/* The thin copy of the stripe under the large preview: where in the film the frame is. */
+.film-stripe-bar.film-stripe-bar--mini {
+    --film-stripe-height: clamp(16px, 3vh, 32px);
+}
+
+/* The stripe on the gamemaster card. */
+.film-stripe-bar.film-stripe-bar--gm {
+    --film-stripe-height: clamp(40px, 7vh, 64px);
 }
 
 /* ── Video loading spinner ── */

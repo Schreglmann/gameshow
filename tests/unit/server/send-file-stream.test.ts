@@ -19,6 +19,8 @@ describe('sendFileStream', () => {
     server = http.createServer((req, res) => {
       const name = (req.url ?? '/').slice(1).split('?')[0]!;
       const range = req.url?.includes('range') ? { start: 2, end: 4 } : undefined;
+      // The client hangs up before the file is open (a hover preview moving on).
+      if (req.url?.includes('gone-client')) res.destroy();
       sendFileStream(res, path.join(dir, name), range);
     });
     await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve));
@@ -43,6 +45,15 @@ describe('sendFileStream', () => {
   it('answers 404 for a missing file and the server keeps running', async () => {
     const res = await fetch(`${base}/gone.txt`);
     expect(res.status).toBe(404);
+    const again = await fetch(`${base}/a.txt`);
+    expect(again.status).toBe(200);
+  });
+
+  it('survives a client that hung up before the file was open', async () => {
+    // On Node 26 `pipeline` throws synchronously into a destroyed response; thrown from
+    // the 'open' handler that was an uncaughtException that took the server down.
+    await fetch(`${base}/a.txt?gone-client`).catch(() => undefined);
+    await new Promise(resolve => setTimeout(resolve, 50));
     const again = await fetch(`${base}/a.txt`);
     expect(again.status).toBe(200);
   });

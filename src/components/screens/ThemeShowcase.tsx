@@ -15,6 +15,9 @@ import { ColorPie } from '@/components/games/ColorGuess';
 import CompassRose from '@/components/common/CompassRose';
 import VennDiagram from '@/components/common/VennDiagram';
 import FilmStripeBar from '@/components/common/FilmStripeBar';
+import FilmFramePreview from '@/components/common/FilmFramePreview';
+import FilmStripeStagePreview from '@/components/common/FilmStripeStagePreview';
+import type { FilmStripeStatus } from '@/services/backendApi';
 import { QRCodeSVG } from 'qrcode.react';
 import RulesEditor from '@/components/backend/RulesEditor';
 import SpellCheckPanel, { type SpellGroup } from '@/components/backend/SpellCheckPanel';
@@ -137,6 +140,12 @@ const SHOWCASE_FILM_STRIPE: string[] = Array.from({ length: 160 }, (_, i) => {
   const lightness = Math.max(8, Math.min(62, (t < 0.7 ? 42 : 24) + flicker * 2.4));
   return `hsl(${Math.round(hue)} ${t < 0.7 ? 46 : 30}% ${Math.round(lightness)}%)`;
 });
+
+/** A stripe status as the admin form gets it, without thumbnails or stills (nothing to load). */
+const SHOWCASE_FILM_STRIPE_STATUS: FilmStripeStatus = {
+  ready: true, current: true, sourceReachable: true, frames: 0, colors: SHOWCASE_FILM_STRIPE,
+  framePositions: [], start: 180, end: 5580, thumbs: null, createdAt: null,
+};
 
 // Admin row passes `themes={ADMIN_THEMES}` (curated subset); frontend row uses all THEMES.
 function ThemeRow({ value, onChange, themes = THEMES }: { value: ThemeId; onChange: (id: ThemeId) => void; themes?: typeof THEMES }) {
@@ -1353,8 +1362,7 @@ function FrontendShowcase() {
         </GlassCard>
       </Section>
 
-      {/* Film stripe ("Filmstreifen"): the stripe alone, as a film opens, and as the
-          timeline it becomes under the time-lapse, with the position marker. The
+      {/* Film stripe ("Filmstreifen"): the stripe as a film opens. The
           colours are the stripe's own content, so the theme only shows in the frame
           around it and in the notice for a film without a stripe.
           See specs/games/film-stripe.md. */}
@@ -1365,12 +1373,14 @@ function FrontendShowcase() {
           </div>
         </GlassCard>
         <GlassCard>
-          <div className="film-stripe-stage film-stripe-stage--timelapse">
-            <FilmStripeBar colors={SHOWCASE_FILM_STRIPE} markerIndex={74} />
-          </div>
           <div className="film-stripe-stage">
             <div className="film-stripe-missing">Für diesen Film wurde noch kein Farbstreifen berechnet.</div>
           </div>
+        </GlassCard>
+        {/* The large hover preview (own hover or the gamemaster's), shown in place
+            here instead of as a fixed overlay. No cached frames in the showcase. */}
+        <GlassCard>
+          <FilmStripeStagePreview path="showcase.m4v" stripe={SHOWCASE_FILM_STRIPE_STATUS} index={60} inline />
         </GlassCard>
       </Section>
 
@@ -3134,6 +3144,30 @@ function AdminShowcase() {
           <div className="yt-modal-actions">
             <button className="be-btn-primary">Zusammenführen</button>
             <button className="be-btn-secondary">Abbrechen</button>
+          </div>
+        </div>
+      </Section>
+
+      {/* Filmstreifen preview strip in the question form: hover it for the frame a
+          colour came from. No cached frames here, so the popover shows the empty frame box,
+          the colour swatch and the "neu berechnen" hint of a stripe from before the
+          thumbnails existed. The
+          second strip keeps its popover open, so every theme shows it without a hover.
+          See specs/games/film-stripe.md. */}
+      <Section title="Filmstreifen — Bild beim Überfahren">
+        <div style={{ paddingTop: 12 }}>
+          <FilmStripeBar
+            colors={SHOWCASE_FILM_STRIPE}
+            className="film-stripe-bar--fit"
+            renderPreview={index => <FilmFramePreview path="showcase.m4v" stripe={SHOWCASE_FILM_STRIPE_STATUS} index={index} />}
+          />
+        </div>
+        <div className="film-stripe-hover" style={{ marginTop: 'clamp(200px, 40vw, 340px)' }}>
+          <div className="film-stripe-bar film-stripe-bar--fit" style={{ background: `linear-gradient(90deg, ${SHOWCASE_FILM_STRIPE.filter((_, i) => i % 16 === 0).join(', ')})` }}>
+            <div className="film-stripe-bar__marker film-stripe-bar__marker--hover" style={{ left: '30%' }} />
+          </div>
+          <div className="film-stripe-hover__popover film-stripe-hover__popover--above" style={{ left: '30%', transform: 'translateX(-30%)', width: 'min(480px, 100%)' }}>
+            <FilmFramePreview path="showcase.m4v" stripe={SHOWCASE_FILM_STRIPE_STATUS} index={48} />
           </div>
         </div>
       </Section>

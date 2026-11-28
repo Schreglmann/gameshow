@@ -15,8 +15,21 @@ vi.mock('@/services/backendApi', () => ({
 const nemo: FilmStripeQuestion = { video: '/videos/Findet Nemo.m4v', answer: 'Findet Nemo' };
 const dune: FilmStripeQuestion = { video: '/videos/Dune.m4v', answer: 'Dune' };
 
-const READY = { ready: true, current: true, sourceReachable: true, frames: 48, colors: ['#112233', '#445566'] };
-const MISSING = { ready: false, current: false, sourceReachable: true, frames: 0, colors: [] };
+const READY = {
+  ready: true, current: true, sourceReachable: true, frames: 1, colors: ['#112233', '#445566'],
+  framePositions: [0], start: 60, end: 3660, thumbs: { width: 240, height: 100 }, createdAt: '2026-11-28T10:00:00.000Z',
+};
+const MISSING = {
+  ready: false, current: false, sourceReachable: true, frames: 0, colors: [],
+  framePositions: [], start: 0, end: 0, thumbs: null, createdAt: null,
+};
+
+/** Hover the preview strip at a share of its width (jsdom has no layout, so the box is stubbed). */
+function hoverStripe(container: HTMLElement, share: number): void {
+  const hover = container.querySelector<HTMLElement>('.film-stripe-hover')!;
+  hover.getBoundingClientRect = () => ({ left: 0, width: 200, top: 0, height: 34, right: 200, bottom: 34, x: 0, y: 0, toJSON: () => ({}) });
+  fireEvent.pointerMove(hover, { clientX: share * 200 });
+}
 
 describe('FilmStripeForm', () => {
   beforeEach(() => {
@@ -46,6 +59,52 @@ describe('FilmStripeForm', () => {
     expect(container.querySelectorAll('.film-stripe-bar')).toHaveLength(1);
     expect(container.querySelectorAll('.film-stripe-bar__colors rect')).toHaveLength(2);
     expect(screen.getByText(/kein Streifen berechnet/)).toBeInTheDocument();
+  });
+
+  it('shows the frame a colour came from when hovering the stripe, next to the colour', async () => {
+    vi.mocked(backendApi.getFilmStripeStatus).mockResolvedValue({ 'Findet Nemo.m4v': READY });
+    const { container } = render(<FilmStripeForm questions={[nemo]} onChange={vi.fn()} />);
+    await waitFor(() => expect(container.querySelector('.film-stripe-hover')).not.toBeNull());
+    expect(screen.queryByTestId('film-stripe-frame-preview')).not.toBeInTheDocument();
+
+    hoverStripe(container, 0.75); // second of two colours: 60 s + 3600 s · 0.75 = 46:00
+    const preview = screen.getByTestId('film-stripe-frame-preview');
+    expect(preview).toHaveTextContent('46:00');
+    expect(preview).toHaveTextContent('#445566');
+    // Until the frame is there, the popover says so — never the bare colour in its place.
+    expect(preview).toHaveTextContent('Bild wird geladen…');
+    const next = screen.getByAltText('Bild bei 46:00');
+    expect(next.getAttribute('src')).toBe('/api/film-stripe/thumb?path=Findet+Nemo.m4v&i=1&v=2026-11-28T10%3A00%3A00.000Z');
+
+    fireEvent.load(next);
+    expect(preview).not.toHaveTextContent('Bild wird geladen…');
+
+    // Moving on keeps the loaded frame on screen until the next one has arrived.
+    hoverStripe(container, 0.1);
+    expect(preview.querySelectorAll('img')).toHaveLength(2);
+    expect(screen.getByAltText('Bild bei 16:00').getAttribute('src')).toContain('&i=0&');
+
+    fireEvent.pointerLeave(container.querySelector('.film-stripe-hover')!);
+    expect(screen.queryByTestId('film-stripe-frame-preview')).not.toBeInTheDocument();
+  });
+
+  it('falls back to the nearest still when a thumbnail cannot be loaded', async () => {
+    vi.mocked(backendApi.getFilmStripeStatus).mockResolvedValue({ 'Findet Nemo.m4v': READY });
+    const { container } = render(<FilmStripeForm questions={[nemo]} onChange={vi.fn()} />);
+    await waitFor(() => expect(container.querySelector('.film-stripe-hover')).not.toBeNull());
+    hoverStripe(container, 0.25);
+    fireEvent.error(screen.getByAltText('Bild bei 16:00'));
+    expect(screen.getByText(/Vorschaubild nicht ladbar/)).toBeInTheDocument();
+    expect(screen.getByAltText('Nächstes Standbild bei 16:00').getAttribute('src')).toBe('/api/film-stripe/frame?path=Findet%20Nemo.m4v&i=0');
+  });
+
+  it('shows the nearest still for a stripe computed before the sprite existed', async () => {
+    vi.mocked(backendApi.getFilmStripeStatus).mockResolvedValue({ 'Findet Nemo.m4v': { ...READY, thumbs: null } });
+    const { container } = render(<FilmStripeForm questions={[nemo]} onChange={vi.fn()} />);
+    await waitFor(() => expect(container.querySelector('.film-stripe-hover')).not.toBeNull());
+    hoverStripe(container, 0.9);
+    expect(screen.getByAltText(/Nächstes Standbild/).getAttribute('src')).toBe('/api/film-stripe/frame?path=Findet%20Nemo.m4v&i=0');
+    expect(screen.getByText(/für das genaue Bild neu berechnen/)).toBeInTheDocument();
   });
 
   it('flags a stripe whose video file changed', async () => {

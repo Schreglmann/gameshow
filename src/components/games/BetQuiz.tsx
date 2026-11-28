@@ -698,6 +698,7 @@ function BetQuizInner({
               <input
                 type="number"
                 className="guess-input betting-input"
+                data-team={bettingTeam ?? undefined}
                 placeholder="Einsatz"
                 value={bet}
                 min={0}

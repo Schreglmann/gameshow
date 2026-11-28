@@ -1,7 +1,7 @@
 import { useState, useEffect, useCallback } from 'react';
 import type { GameComponentProps } from './types';
 import type { FilmStripeConfig, FilmStripeQuestion } from '@/types/config';
-import type { GamemasterAnswerData, GamemasterCommand, GamemasterControl } from '@/types/game';
+import type { GamemasterAnswerData, GamemasterCommand } from '@/types/game';
 import { useQuestionOrder, type QuestionOrderHandle } from '@/hooks/useQuestionOrder';
 import { useLiveQuestionIndex } from '@/hooks/useLiveQuestionIndex';
 import { useQuizAutoScroll } from '@/hooks/useQuizAutoScroll';
@@ -10,62 +10,15 @@ import { scrollToCardBottom } from '@/utils/scrollToCardAnchor';
 import { useFullscreen, useRegisterFullscreenMedia } from '@/context/FullscreenContext';
 import RetryImage from '@/components/common/RetryImage';
 import FilmStripeBar from '@/components/common/FilmStripeBar';
+import FilmStripeStagePreview from '@/components/common/FilmStripeStagePreview';
+import { useGmConnected } from '@/hooks/useGmConnected';
 import { toMediaSrc } from '@/utils/assetUrl';
 import BaseGameWrapper from './BaseGameWrapper';
 
 const DEFAULT_PROMPT = 'Welcher Film ist das?';
-/** Stills per second of the time-lapse: 48 stills run for 8 seconds. */
-const TIMELAPSE_FPS = 6;
-/** How many stills are fetched at once — well below the browser's 6-per-origin limit. */
-const PRELOAD_PARALLEL = 3;
-
-/** URL of one time-lapse still. The path is a query value, so it is encoded as one. */
-export function filmStripeFrameUrl(video: string, index: number): string {
-  const rel = video.replace(/^\/?videos\//, '');
-  return `/api/film-stripe/frame?path=${encodeURIComponent(rel)}&i=${index}`;
-}
-
-/**
- * Fetch the stills of one film ahead of the time-lapse and report how many are in
- * the browser cache, counted from the start. Uses `fetch()` — never `new Image()`,
- * which leaks keep-alive connections (specs/asset-resilience.md). The <img> of the
- * time-lapse then reads the same URLs from the HTTP cache.
- */
-function usePreloadedFrames(video: string | undefined, frames: number): number {
-  const [loaded, setLoaded] = useState(0);
-
-  useEffect(() => {
-    setLoaded(0);
-    if (!video || frames <= 0) return;
-    const controller = new AbortController();
-    const done = new Array<boolean>(frames).fill(false);
-    let next = 0;
-
-    const worker = async (): Promise<void> => {
-      while (next < frames && !controller.signal.aborted) {
-        const i = next++;
-        try {
-          const res = await fetch(filmStripeFrameUrl(video, i), { signal: controller.signal });
-          if (res.ok) await res.blob();
-        } catch {
-          // Aborted, or the still failed to load: the time-lapse skips what it
-          // cannot show, so a gap is harmless.
-        }
-        if (controller.signal.aborted) return;
-        done[i] = true;
-        // Report the contiguous run from the start, so playback never runs into a
-        // still that is not there yet.
-        let run = 0;
-        while (run < frames && done[run]) run++;
-        setLoaded(run);
-      }
-    };
-    for (let w = 0; w < Math.min(PRELOAD_PARALLEL, frames); w++) void worker();
-
-    return () => controller.abort();
-  }, [video, frames]);
-
-  return loaded;
+/** Bottom edge of the show's sticky header — the large hover preview opens below it. */
+function stickyHeaderBottom(): number {
+  return document.querySelector('header')?.getBoundingClientRect().bottom ?? 0;
 }
 
 export default function FilmStripe(props: GameComponentProps) {
@@ -92,7 +45,7 @@ export default function FilmStripe(props: GameComponentProps) {
       resumeAtEnd={props.resumeAtEnd}
       order={order}
     >
-      {({ onGameComplete, resumeAtEnd, setNavHandler, setBackNavHandler, setGamemasterData, setGamemasterControls, setCommandHandler, setAnswerRevealed }) => (
+      {({ onGameComplete, resumeAtEnd, setNavHandler, setBackNavHandler, setGamemasterData, setCommandHandler, setAnswerRevealed }) => (
         <FilmStripeInner
           questions={questions}
           order={order}
@@ -102,7 +55,6 @@ export default function FilmStripe(props: GameComponentProps) {
           setNavHandler={setNavHandler}
           setBackNavHandler={setBackNavHandler}
           setGamemasterData={setGamemasterData}
-          setGamemasterControls={setGamemasterControls}
           setCommandHandler={setCommandHandler}
           setAnswerRevealed={setAnswerRevealed}
         />
@@ -120,7 +72,6 @@ interface InnerProps {
   setNavHandler: (fn: (() => void) | null) => void;
   setBackNavHandler: (fn: (() => boolean) | null) => void;
   setGamemasterData: (data: GamemasterAnswerData | null) => void;
-  setGamemasterControls: (controls: GamemasterControl[]) => void;
   setCommandHandler: (fn: ((cmd: GamemasterCommand) => void) | null) => void;
   setAnswerRevealed: (revealed: boolean) => void;
 }
@@ -134,40 +85,35 @@ function FilmStripeInner({
   setNavHandler,
   setBackNavHandler,
   setGamemasterData,
-  setGamemasterControls,
   setCommandHandler,
   setAnswerRevealed,
 }: InnerProps) {
   const [qIdx, setQIdx, qKey] = useLiveQuestionIndex(order, resumeAtEnd);
   const [showAnswer, setShowAnswer] = useState(resumeAtEnd);
-  /** The hint stage: the film as a time-lapse above the stripe. */
-  const [timelapse, setTimelapse] = useState(false);
-  const [frameIdx, setFrameIdx] = useState(0);
   const { open: openLightbox } = useFullscreen();
+  /** Colour hovered on the show's own stripe, and the one the gamemaster hovers on the
+   *  GM card (`film-stripe-preview`). Either opens the large preview once the answer is
+   *  revealed — before, a frame would give the film away; the own hover wins. */
+  const [ownHover, setOwnHover] = useState<number | null>(null);
+  const [gmHover, setGmHover] = useState<number | null>(null);
+  const gmConnected = useGmConnected();
 
   const q = questions[qIdx];
   const stripe = q?.stripe;
-  const frameCount = stripe?.frames ?? 0;
-  const hasTimelapse = frameCount > 0;
-  const loadedFrames = usePreloadedFrames(hasTimelapse ? q?.video : undefined, frameCount);
+  const previewEnabled = showAnswer && Boolean(stripe);
 
   // Keyed on qKey, not qIdx: with a live edit the same position can become a
-  // different film, and a time-lapse left running would show the previous one's
-  // stage. See specs/live-question-order.md.
+  // different film, and a preview left open would show the previous one's frame.
+  // See specs/live-question-order.md. Hiding the answer again closes it too.
   useEffect(() => {
-    setTimelapse(false);
-    setFrameIdx(0);
-  }, [qKey]);
+    setOwnHover(null);
+    setGmHover(null);
+  }, [qKey, showAnswer]);
 
-  const playing = timelapse && !showAnswer && loadedFrames > 0;
+  // A gamemaster that drops off while hovering never sends its "pointer left".
   useEffect(() => {
-    if (!playing) return;
-    const id = window.setInterval(() => {
-      // Loop over what has arrived so far; the range grows as stills load.
-      setFrameIdx(prev => (prev + 1) % loadedFrames);
-    }, 1000 / TIMELAPSE_FPS);
-    return () => window.clearInterval(id);
-  }, [playing, loadedFrames]);
+    if (!gmConnected) setGmHover(null);
+  }, [gmConnected]);
 
   const isExample = qIdx === 0;
   const questionLabel = isExample ? 'Beispiel' : `Film ${qIdx} von ${questions.length - 1}`;
@@ -186,6 +132,9 @@ function FilmStripeInner({
       question: prompt,
       answer: q.answer,
       answerImage: q.answerImage,
+      // The GM card draws the stripe too; after the reveal, hovering it previews
+      // frames on the show.
+      filmStripe: q.stripe ? { ...q.stripe, video: q.video.replace(/^\/?videos\//, '') } : undefined,
       nextAnswer: nextQ
         ? { question: nextQ.question || DEFAULT_PROMPT, answer: nextQ.answer, image: nextQ.answerImage }
         : undefined,
@@ -197,9 +146,7 @@ function FilmStripeInner({
   }, [showAnswer, setAnswerRevealed]);
 
   const handleNext = useCallback(() => {
-    if (!showAnswer && !timelapse && hasTimelapse) {
-      setTimelapse(true);
-    } else if (!showAnswer) {
+    if (!showAnswer) {
       setShowAnswer(true);
     } else if (qIdx < questions.length - 1) {
       setQIdx(prev => prev + 1);
@@ -207,15 +154,11 @@ function FilmStripeInner({
     } else {
       onGameComplete();
     }
-  }, [showAnswer, timelapse, hasTimelapse, qIdx, questions.length, onGameComplete, setQIdx]);
+  }, [showAnswer, qIdx, questions.length, onGameComplete, setQIdx]);
 
   const handleBack = useCallback((): boolean => {
     if (showAnswer) {
       setShowAnswer(false);
-      return true;
-    }
-    if (timelapse) {
-      setTimelapse(false);
       return true;
     }
     if (qIdx > 0) {
@@ -224,7 +167,7 @@ function FilmStripeInner({
       return true;
     }
     return false;
-  }, [showAnswer, timelapse, qIdx, setQIdx]);
+  }, [showAnswer, qIdx, setQIdx]);
 
   useEffect(() => {
     setNavHandler(handleNext);
@@ -233,39 +176,26 @@ function FilmStripeInner({
 
   const reveal = useCallback(() => setShowAnswer(true), []);
 
-  // A short tap advances one step; holding ArrowRight (≥500 ms) jumps straight to
-  // the answer. Disabled once the answer is shown, so the key falls through to the
-  // normal "next film" navigation.
+  // A tap reveals the answer; holding ArrowRight (≥500 ms) reveals it too, once —
+  // key repeat must not run on into the next film. Disabled once the answer is shown,
+  // so the key falls through to the normal "next film" navigation.
   useArrowRightLongPress({
     enabled: !showAnswer,
     onShortPress: handleNext,
     onLongPress: reveal,
   });
 
-  useEffect(() => {
-    setGamemasterControls([
-      {
-        type: 'button-group',
-        id: 'actions',
-        buttons: [
-          { id: 'film-stripe-timelapse', label: 'Zeitraffer', active: timelapse && !showAnswer, disabled: !hasTimelapse },
-          { id: 'film-stripe-reveal', label: 'Auflösung', variant: 'primary', active: showAnswer },
-        ],
-      },
-    ]);
-  }, [timelapse, showAnswer, hasTimelapse, setGamemasterControls]);
-
   const commandHandlerFn = useCallback((cmd: GamemasterCommand) => {
-    if (cmd.controlId === 'film-stripe-reveal') {
+    // No own reveal button: the GM's "Weiter" already reveals first (handleNext).
+    if (cmd.controlId === 'nav-forward-long' && !showAnswer) {
       reveal();
-    } else if (cmd.controlId === 'nav-forward-long' && !showAnswer) {
-      reveal();
-    } else if (cmd.controlId === 'film-stripe-timelapse' && hasTimelapse) {
-      // Toggles, and leaves the answer: the host can go back to the hint.
-      setShowAnswer(false);
-      setTimelapse(prev => (showAnswer ? true : !prev));
+    } else if (cmd.controlId === 'film-stripe-preview') {
+      // Ignored until the answer is revealed: a frame would give the film away.
+      const index = typeof cmd.value === 'string' && cmd.value !== '' ? Number(cmd.value) : NaN;
+      const valid = previewEnabled && Number.isInteger(index) && index >= 0 && index < (stripe?.colors.length ?? 0);
+      setGmHover(valid ? index : null);
     }
-  }, [reveal, showAnswer, hasTimelapse]);
+  }, [reveal, showAnswer, previewEnabled, stripe]);
 
   useEffect(() => {
     setCommandHandler(commandHandlerFn);
@@ -279,34 +209,19 @@ function FilmStripeInner({
 
   if (!q) return null;
 
-  const timelapseVisible = timelapse && !showAnswer && hasTimelapse;
-  const shownFrame = loadedFrames > 0 ? Math.min(frameIdx, loadedFrames - 1) : -1;
+  const previewIndex = previewEnabled ? (ownHover ?? gmHover) : null;
 
   return (
     <>
       <h2 className="quiz-question-number">{questionLabel}</h2>
       <div className="quiz-question">{prompt}</div>
 
-      <div className={`film-stripe-stage${timelapseVisible ? ' film-stripe-stage--timelapse' : ''}`}>
-        {timelapseVisible && (
-          <div className="film-stripe-timelapse">
-            {shownFrame >= 0 ? (
-              <img
-                className="film-stripe-timelapse__frame"
-                src={filmStripeFrameUrl(q.video, shownFrame)}
-                alt=""
-                draggable={false}
-              />
-            ) : (
-              <div className="film-stripe-timelapse__loading" role="status">Zeitraffer wird geladen…</div>
-            )}
-          </div>
-        )}
+      <div className="film-stripe-stage">
         {stripe ? (
           <FilmStripeBar
             colors={stripe.colors}
-            markerIndex={timelapseVisible && shownFrame >= 0 ? stripe.framePositions[shownFrame] : undefined}
-            animationKey={String(qKey)}
+            onHoverChange={previewEnabled ? setOwnHover : undefined}
+            hoverIndex={previewEnabled ? previewIndex : undefined}
           />
         ) : (
           <div className="film-stripe-missing" role="status">
@@ -314,6 +229,15 @@ function FilmStripeInner({
           </div>
         )}
       </div>
+
+      {stripe && previewIndex !== null && (
+        <FilmStripeStagePreview
+          path={q.video.replace(/^\/?videos\//, '')}
+          stripe={stripe}
+          index={previewIndex}
+          top={stickyHeaderBottom()}
+        />
+      )}
 
       {showAnswer && (
         <div className="quiz-answer">
