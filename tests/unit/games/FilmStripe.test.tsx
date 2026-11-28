@@ -190,6 +190,14 @@ describe('FilmStripe', () => {
     expect(screen.getByText('Welcher Pixar-Film ist das?')).toBeInTheDocument();
   });
 
+  it('renders the info subtitle above the prompt', async () => {
+    renderGame(makeConfig({ questions: [{ ...NEMO, info: 'Animationsfilm, Abenteuer' }] }));
+    await enterGame();
+    const info = screen.getByText('Animationsfilm, Abenteuer');
+    expect(info).toHaveClass('quiz-question-info');
+    expect(info.nextElementSibling).toHaveTextContent('Welcher Film ist das?');
+  });
+
   it('reveals the answer on the first advance — there is no time-lapse step', async () => {
     renderGame(makeConfig({ questions: [DUNE, NEMO] }));
     await enterGame();

@@ -1011,6 +1011,7 @@ The stripe is **precomputed**. It takes between a few seconds and a few minutes 
 - **`video`** (required): DAM video path. The stripe is computed from this file
 - **`answer`** (required): The film title
 - **`question`** (optional): Prompt above the stripe. Defaults to *"Welcher Film ist das?"*
+- **`info`** (optional): Small subtitle above the prompt, shown from the start — a hint such as the genre. Must not name the film
 - **`answerImage`** (optional): Image shown with the answer, usually the poster
 - **`gmInfo`** (optional): Host-only note
 - **`disabled`** (optional): Hide the question from playback

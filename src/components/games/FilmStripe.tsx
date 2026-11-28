@@ -214,6 +214,7 @@ function FilmStripeInner({
   return (
     <>
       <h2 className="quiz-question-number">{questionLabel}</h2>
+      {q.info && <div className="quiz-question-info">{q.info}</div>}
       <div className="quiz-question">{prompt}</div>
 
       <div className="film-stripe-stage">

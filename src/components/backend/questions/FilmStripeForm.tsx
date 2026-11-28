@@ -401,6 +401,16 @@ export default function FilmStripeForm({ questions, onChange, otherInstances, on
                   />
                 </div>
                 <div>
+                  <label className="be-label">Zusatzinfo (optional, über der Frage)</label>
+                  <SpellField
+                    segKey={`q${i}.info`}
+                    className="be-input"
+                    value={q.info ?? ''}
+                    placeholder="z. B. das Genre – darf den Film nicht verraten"
+                    onChange={e => update(i, { info: e.target.value || undefined })}
+                  />
+                </div>
+                <div>
                   <AssetField
                     label="Antwort-Bild (optional, z. B. Filmplakat)"
                     value={q.answerImage || undefined}

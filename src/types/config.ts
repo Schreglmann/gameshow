@@ -257,6 +257,8 @@ export interface FilmStripeQuestion extends GmInfoField {
   answer: string;
   /** Overrides the default prompt "Welcher Film ist das?". */
   question?: string;
+  /** Optional small-font subtitle above the prompt, e.g. the genre. Must not name the film. */
+  info?: string;
   /** Optional reveal image, usually the poster. */
   answerImage?: string;
   disabled?: boolean;

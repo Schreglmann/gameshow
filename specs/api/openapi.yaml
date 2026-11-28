@@ -4347,6 +4347,7 @@ components:
         video: { type: string, description: "DAM video path the stripe is computed from, e.g. `/videos/Dune.m4v`." }
         answer: { type: string, description: "Film title — the answer." }
         question: { type: string, description: "Optional prompt (default: 'Welcher Film ist das?')." }
+        info: { type: string, description: "Optional subtitle above the prompt, e.g. the genre. Must not name the film." }
         answerImage: { type: string, description: "Optional reveal image, usually the poster." }
         disabled: { type: boolean }
         stripe:
