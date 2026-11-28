@@ -14,6 +14,7 @@ import { resolveShowTitle } from '../src/utils/showTitle.js';
 import { resolveTeamColors } from '../src/utils/teamColors.js';
 import { applyLivePlayers, resolveGameshowPlayers } from '../src/utils/playerRegistry.js';
 import { loadPlayerBin, recordRegistryChange } from './player-bin.js';
+import { hardReloadCookieHeader, isHardReloadNavigation, isShowPath } from './hard-reload.js';
 import { effectiveTeamCount, gameIsScorable, listIncompatibleGames, hasTeamSplit } from './team-count.js';
 import { isAudioFile, normalizeAudioFile } from './normalize.js';
 import { fetchAndSavePoster, videoFilenameToSlug, MOVIE_POSTERS_SUBDIR } from './movie-posters.js';
@@ -2756,6 +2757,11 @@ if (existsSync(clientDist)) {
     }
     if (req.path.endsWith('/manifest.webmanifest')) {
       res.setHeader('Content-Type', 'application/manifest+json');
+    }
+    // Cmd+Shift+R on the show restarts the current game. Flag it with a
+    // one-shot cookie the show reads at boot. See server/hard-reload.ts.
+    if (isShowPath(req.path) && !/\.[a-z0-9]+$/i.test(req.path) && isHardReloadNavigation(req.method, req.headers)) {
+      res.append('Set-Cookie', hardReloadCookieHeader());
     }
     next();
   });

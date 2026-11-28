@@ -209,3 +209,4 @@ all: a deleted question simply never comes up again, and an added one queues at 
 - Toggling `randomizeQuestions` itself mid-game does not re-deal; the existing order is kept and the
   new mode applies from the next reconcile.
 - The order lives in the tab's `sessionStorage`. A new tab (or a closed tab without the browser's session restore) deals a new deck.
+- A hard reload (Cmd+Shift+R) keeps the deck but resets the current game's cursor and high-water mark, so the game starts again from its first question (see [crash-recovery.md](crash-recovery.md)).

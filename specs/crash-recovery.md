@@ -45,6 +45,13 @@ When the Node server dies during a live show, it comes back by itself within abo
 - [x] The resume applies only to the first game opened after the reload. Navigating to another game and back uses the normal back-review behaviour.
 - [x] Corrupt or missing `sessionStorage` falls back to the current behaviour without errors.
 
+### Hard reload restarts the game
+- [x] A hard reload (Cmd+Shift+R in Chrome/Firefox, Cmd+Opt+R in Safari, where Cmd+Shift+R is Reader mode) of `/game?index=N` opens game N on its title screen and then at its first question. The question order stays the same (seed + play order are kept); the game's question cursor and high-water mark go back to 0. Other games keep their saved state. A normal reload (Cmd+R) still resumes as above.
+- [x] Detection: the browser reports both reloads as `'reload'`, but the navigation request differs — a hard reload sends `Cache-Control: no-cache` / `Pragma: no-cache`, a normal one `max-age=0`. The server (`server/hard-reload.ts`, prod middleware before `express.static`; the `multiAppRewrite` middleware in `vite.config.dev.ts` under `npm run dev`) answers such a `/show/...` navigation with `Set-Cookie: show-hard-reload=1; Path=/show; Max-Age=30`. The show reads and deletes it once at boot (`src/utils/hardReload.ts`), before the playthrough store hydrates.
+- [x] On a hard reload the show also drops React Router's `resumeAtEnd` history state, so a game entered via back-navigation does not reopen at its last question.
+- [x] Points, scores and jokers are not reset: points booked during the restarted game stay, as after a run-of-show jump.
+- Caveat: with DevTools' "Disable cache" on, every reload is a hard reload.
+
 ## State / data changes
 
 - New HTTP endpoint `GET /api/health` → `{ ok: true, uptimeSeconds: number, startedAt: string }`.

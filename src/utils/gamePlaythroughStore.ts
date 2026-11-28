@@ -1,5 +1,6 @@
 import type { PlayOrder } from '@/utils/questionOrder';
 import type { GamePhase } from '@/types/game';
+import { consumeHardReload } from '@/utils/hardReload';
 
 /**
  * Per-tab playthrough store, keyed by the game's stable `gameId` (the gameRef,
@@ -106,8 +107,16 @@ export function parseSnapshot(raw: string | null): { entries: Map<string, Playth
   return out;
 }
 
-/** Loads the tab's snapshot and arms the boot-resume token. Runs once at module load. */
-export function hydratePlaythroughStore(): void {
+/**
+ * Loads the tab's snapshot and arms the boot-resume token. Runs once at module load.
+ *
+ * With `restartCurrentGame` (a hard reload, see `consumeHardReload`) the saved
+ * game starts again from its title screen at its first question: its cursor and
+ * high-water mark go back to 0 and no boot-resume token is armed. Its seed and
+ * play order stay, so the questions come in the same order. Other games keep
+ * everything.
+ */
+export function hydratePlaythroughStore(opts: { restartCurrentGame?: boolean } = {}): void {
   const store = storage();
   let raw: string | null = null;
   try { raw = store?.getItem(STORAGE_KEY) ?? null; } catch { raw = null; }
@@ -115,12 +124,20 @@ export function hydratePlaythroughStore(): void {
   entries.clear();
   for (const [k, v] of snap.entries) entries.set(k, v);
   position = snap.position;
+  if (opts.restartCurrentGame && position) {
+    const entry = entries.get(position.gameId);
+    if (entry) entries.set(position.gameId, { ...entry, cursor: 0, highWater: 0 });
+    position = { ...position, phase: 'landing' };
+    bootResume = null;
+    persist();
+    return;
+  }
   bootResume = position
     ? { ...position, cursor: entries.get(position.gameId)?.cursor ?? 0 }
     : null;
 }
 
-hydratePlaythroughStore();
+hydratePlaythroughStore({ restartCurrentGame: consumeHardReload() });
 
 function entryFor(gameId: string, gen: () => number): PlaythroughEntry {
   let entry = entries.get(gameId);

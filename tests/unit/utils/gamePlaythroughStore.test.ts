@@ -188,6 +188,37 @@ describe('gamePlaythroughStore', () => {
       expect(parseSnapshot(JSON.stringify({ position: { gameIndex: 0, gameId: 'ok', phase: 'warp' } })).position).toBeNull();
     });
 
+    it('a hard reload restarts the current game with the same order', () => {
+      const seed = getStableSeed('game-a', () => 777);
+      const order = reconcileOrder(null, questions, { seed, randomize: true });
+      setPlayOrder('game-a', order);
+      getStableSeed('game-b', () => 42);
+      noteHighWater('game-b', 3);
+      setShowPosition(4, 'game-a');
+      noteShowPhase(4, 'game');
+      noteHighWater('game-a', 2);
+      hydratePlaythroughStore({ restartCurrentGame: true });
+      expect(peekBootResume()).toBeNull();
+      expect(getShowPosition()).toEqual({ gameIndex: 4, gameId: 'game-a', phase: 'landing' });
+      expect(getHighWater('game-a')).toBe(0);
+      expect(getStableSeed('game-a', () => 1)).toBe(777);
+      expect(getPlayOrder('game-a', () => 1)).toEqual(order);
+      expect(getHighWater('game-b')).toBe(3);
+      // The reset is persisted: a later normal reload does not bring the old question back.
+      reload();
+      expect(peekBootResume()).toEqual({ gameIndex: 4, gameId: 'game-a', phase: 'landing', cursor: 0 });
+      expect(bootResumeCursor('game-a')).toBeNull();
+    });
+
+    it('a hard reload without a saved position is a no-op', () => {
+      getStableSeed('game-a', () => 5);
+      noteHighWater('game-a', 2);
+      hydratePlaythroughStore({ restartCurrentGame: true });
+      expect(getShowPosition()).toBeNull();
+      expect(peekBootResume()).toBeNull();
+      expect(getHighWater('game-a')).toBe(2);
+    });
+
     it('clearPlaythroughStore also clears storage', () => {
       setShowPosition(1, 'game-a');
       clearPlaythroughStore();

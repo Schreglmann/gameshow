@@ -19,12 +19,24 @@ import InactiveShowOverlay from '@/components/common/InactiveShowOverlay';
 import ShowHoldOverlay from '@/components/common/ShowHoldOverlay';
 import ConnectionDot from '@/components/common/ConnectionDot';
 import { clearBootResume } from '@/utils/gamePlaythroughStore';
+import { consumeHardReload } from '@/utils/hardReload';
 import { useShowPresence } from '@/hooks/useShowPresence';
 import { lazyWithRetry } from '@/utils/lazyWithRetry';
 import { installHpFlyers } from '@/utils/hpFlyers';
 import { installDndCreatures } from '@/utils/dndCreatures';
 import { installMaerchenCreatures } from '@/utils/maerchenCreatures';
 import '@/index.css';
+
+// A hard reload (Cmd+Shift+R) restarts the current game (specs/crash-recovery.md).
+// The playthrough store already reset itself on import; React Router's history
+// state may still carry `resumeAtEnd` from a back-navigation, which would reopen
+// the game at its last question, so drop it before the router reads it.
+if (consumeHardReload()) {
+  try {
+    const st = window.history.state as Record<string, unknown> | null;
+    if (st && typeof st === 'object' && st.usr) window.history.replaceState({ ...st, usr: null }, '');
+  } catch { /* ignore */ }
+}
 
 // Harry Potter theme: drive the randomised easter-egg flyers (self-gates on the active
 // theme + reduced-motion + viewport — see src/utils/hpFlyers.ts and specs/themes.md).
