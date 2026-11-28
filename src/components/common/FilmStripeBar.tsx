@@ -15,8 +15,12 @@
  * for it, and every change reported to `onHoverChange`. A mouse shows it on hover and on
  * a click; touch shows it while a finger holds or slides on the stripe, and a tap keeps
  * it open until the next tap elsewhere (see the hover rules in the spec).
+ *
+ * The popover is portaled to `document.body` with fixed positioning: inside the admin
+ * question card (its own stacking context) the next card was painted over it.
  */
 import { useEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import type { MouseEvent, PointerEvent, ReactNode } from 'react';
 
 export interface FilmStripeBarProps {
@@ -76,10 +80,42 @@ export function stripeIndexAt(clientX: number, rect: { left: number; width: numb
   return Math.max(0, Math.min(count - 1, i));
 }
 
+/** Where the fixed popover sits in the viewport, in px. */
+interface PopoverBox {
+  side: 'above' | 'below';
+  left: number;
+  width: number;
+  /** `top` when below the stripe, `bottom` (from the viewport's bottom edge) when above. */
+  offset: number;
+}
+
 interface HoverState {
   index: number;
-  side: 'above' | 'below';
-  maxWidth: number;
+  box: PopoverBox;
+}
+
+/** The popover's box for colour `index` of `count` on a stripe at `rect`: left-aligned
+ *  at the stripe's left end, right-aligned at its right end, sliding in between. */
+export function popoverBox(
+  rect: { left: number; top: number; bottom: number; width: number },
+  index: number,
+  count: number,
+  viewport: { width: number; height: number },
+  previewWidth: number,
+  aspect: number,
+  topInset = 0,
+): PopoverBox {
+  const { side, maxWidth } = previewPlacement(rect, viewport.height, aspect, topInset);
+  const width = Math.max(0, Math.min(previewWidth, rect.width, maxWidth));
+  const center = (index + 0.5) / count;
+  const left = rect.left + center * (rect.width - width);
+  const maxLeft = Math.max(PREVIEW_GAP_PX, viewport.width - width - PREVIEW_GAP_PX);
+  return {
+    side,
+    width,
+    left: Math.max(PREVIEW_GAP_PX, Math.min(maxLeft, left)),
+    offset: side === 'above' ? viewport.height - rect.top + PREVIEW_GAP_PX : rect.bottom + PREVIEW_GAP_PX,
+  };
 }
 
 /** The finger currently on the stripe. */
@@ -129,6 +165,21 @@ export default function FilmStripeBar({
     return () => document.removeEventListener('pointerdown', onDown, true);
   }, [pinned]);
 
+  // The popover is fixed in the viewport: follow the stripe when the page (or a
+  // scrolling pane around it) scrolls or the window resizes while it is open.
+  const hoverIndexOwn = hover?.index ?? null;
+  const layoutRef = useRef<() => void>(() => {});
+  useEffect(() => {
+    if (hoverIndexOwn === null) return;
+    const relayout = (): void => layoutRef.current();
+    window.addEventListener('scroll', relayout, { capture: true, passive: true });
+    window.addEventListener('resize', relayout);
+    return () => {
+      window.removeEventListener('scroll', relayout, { capture: true });
+      window.removeEventListener('resize', relayout);
+    };
+  }, [hoverIndexOwn]);
+
   const count = colors.length;
   if (count === 0) return null;
   const interactive = Boolean(renderPreview || onHoverChange);
@@ -143,13 +194,25 @@ export default function FilmStripeBar({
     onHoverChangeRef.current?.(index);
   };
 
+  const boxFor = (rect: DOMRect, index: number): PopoverBox => popoverBox(
+    rect, index, count, { width: window.innerWidth, height: window.innerHeight },
+    previewWidth, previewAspect, previewTopInset?.(),
+  );
+
   const showAt = (clientX: number): void => {
     const el = rootRef.current;
     if (!el) return;
     const rect = el.getBoundingClientRect();
     const index = stripeIndexAt(clientX, rect, count);
-    setHover({ index, ...previewPlacement(rect, window.innerHeight, previewAspect, previewTopInset?.()) });
+    setHover({ index, box: boxFor(rect, index) });
     report(index);
+  };
+
+  layoutRef.current = () => {
+    const el = rootRef.current;
+    if (!el) return;
+    const rect = el.getBoundingClientRect();
+    setHover(h => (h ? { index: h.index, box: boxFor(rect, h.index) } : h));
   };
 
   const hide = (): void => {
@@ -262,7 +325,7 @@ export default function FilmStripeBar({
 
   if (!interactive) return bar;
 
-  const center = ownIndex !== null ? columnCenter(ownIndex) : 0;
+  const box = hover?.box;
   return (
     <div
       ref={rootRef}
@@ -276,15 +339,18 @@ export default function FilmStripeBar({
       onContextMenu={e => e.preventDefault()}
     >
       {bar}
-      {renderPreview && ownIndex !== null && (
-        // Left-aligned at the stripe's left end, right-aligned at its right end and
-        // centred in between: `left` and the shift both follow the same percentage.
+      {renderPreview && ownIndex !== null && box && createPortal(
         <div
-          className={`film-stripe-hover__popover film-stripe-hover__popover--${hover!.side}`}
-          style={{ left: `${center}%`, transform: `translateX(-${center}%)`, width: `min(${previewWidth}px, 100%, ${hover!.maxWidth}px)` }}
+          className={`film-stripe-hover__popover film-stripe-hover__popover--${box.side}`}
+          style={{
+            left: `${box.left}px`,
+            width: `${box.width}px`,
+            ...(box.side === 'above' ? { bottom: `${box.offset}px` } : { top: `${box.offset}px` }),
+          }}
         >
           {renderPreview(ownIndex)}
-        </div>
+        </div>,
+        document.body,
       )}
     </div>
   );

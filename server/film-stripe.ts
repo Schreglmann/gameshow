@@ -28,8 +28,9 @@ import sharp, { type Sharp } from 'sharp';
 /** Bump when the sampling or the colour method changes. An older stripe is still read
  *  (the show keeps it) but counts as outdated; a newer one reads as absent.
  *  1 = plain average colour, 2 = saturation-weighted colour, 3 = adds hover-preview
- *  thumbnails (240 px), 4 = thumbnails at 480p, 5 = thumbnails at 720p. */
-export const FILM_STRIPE_VERSION = 5;
+ *  thumbnails (240 px), 4 = thumbnails at 480p, 5 = thumbnails at 720p, 6 = a frame
+ *  with almost no colour stays grey (`weightedFrameColor`). */
+export const FILM_STRIPE_VERSION = 6;
 export const FILM_STRIPE_COLUMNS = 240;
 /** Every n-th sampled frame is kept as a time-lapse still (240 / 5 = 48 stills). */
 export const FILM_STRIPE_FRAME_EVERY = 5;
@@ -55,6 +56,14 @@ const COLOR_SAMPLE_WIDTH = 200;
 const CHROMA_BOOST = 1.4;
 /** Weight every pixel has regardless of its colour, so a grey frame keeps its grey. */
 const WEIGHT_FLOOR = 0.01;
+/** A pixel counts as coloured from this chroma ((max − min) / 255) on. */
+const COLORED_PIXEL_CHROMA = 0.1;
+/** A pixel counts as lit, and so as able to show a colour, from this brightest channel on. */
+const LIT_PIXEL_MIN = 24;
+/** Share of the lit pixels that must be coloured before the weighted colour starts to
+ *  count (below: the plain average), and from which it counts fully. */
+const COLOR_SHARE_GREY = 0.01;
+const COLOR_SHARE_FULL = 0.03;
 /** More failed frames than this share and the stripe is not worth keeping. */
 const MAX_FAILED_SHARE = 0.3;
 
@@ -195,28 +204,54 @@ export function boostChroma(rgb: readonly [number, number, number], factor: numb
  * areas, and most of a film came out the same grey-brown. Here every pixel counts
  * with weight chroma² + WEIGHT_FLOOR (chroma = (max − min) / 255), so the colour
  * that is there wins and a frame without any colour keeps its grey.
- * See specs/games/film-stripe.md.
+ *
+ * That weight is up to ~65× that of a grey pixel, so in a black-and-white scene a TV
+ * channel's logo alone coloured the line. A frame whose lit pixels are almost all
+ * grey (coloured share up to COLOR_SHARE_GREY) therefore takes its plain average; up
+ * to COLOR_SHARE_FULL the two colours are blended. See specs/games/film-stripe.md.
  */
 export function weightedFrameColor(rgb: Uint8Array | Buffer): string {
   let r = 0;
   let g = 0;
   let b = 0;
   let weight = 0;
+  let plainR = 0;
+  let plainG = 0;
+  let plainB = 0;
+  let pixels = 0;
+  let lit = 0;
+  let colored = 0;
   for (let i = 0; i + 2 < rgb.length; i += 3) {
     const R = rgb[i]!;
     const G = rgb[i + 1]!;
     const B = rgb[i + 2]!;
-    const chroma = (Math.max(R, G, B) - Math.min(R, G, B)) / 255;
+    const max = Math.max(R, G, B);
+    const chroma = (max - Math.min(R, G, B)) / 255;
     const w = chroma * chroma + WEIGHT_FLOOR;
-    r += SRGB_TO_LINEAR[R]! * w;
-    g += SRGB_TO_LINEAR[G]! * w;
-    b += SRGB_TO_LINEAR[B]! * w;
+    const lr = SRGB_TO_LINEAR[R]!;
+    const lg = SRGB_TO_LINEAR[G]!;
+    const lb = SRGB_TO_LINEAR[B]!;
+    r += lr * w;
+    g += lg * w;
+    b += lb * w;
     weight += w;
+    plainR += lr;
+    plainG += lg;
+    plainB += lb;
+    pixels++;
+    if (max >= LIT_PIXEL_MIN) {
+      lit++;
+      if (chroma >= COLORED_PIXEL_CHROMA) colored++;
+    }
   }
-  if (weight === 0) return '#000000';
+  if (pixels === 0) return '#000000';
+  const plain: [number, number, number] = [linearToSrgb(plainR / pixels), linearToSrgb(plainG / pixels), linearToSrgb(plainB / pixels)];
+  const share = lit > 0 ? colored / lit : 0;
+  const t = Math.max(0, Math.min(1, (share - COLOR_SHARE_GREY) / (COLOR_SHARE_FULL - COLOR_SHARE_GREY)));
+  if (t === 0) return rgbToHex(...plain);
   const mixed: [number, number, number] = [linearToSrgb(r / weight), linearToSrgb(g / weight), linearToSrgb(b / weight)];
-  const [R, G, B] = boostChroma(mixed, CHROMA_BOOST);
-  return rgbToHex(R, G, B);
+  const boosted = boostChroma(mixed, CHROMA_BOOST);
+  return rgbToHex(...boosted.map((v, k) => plain[k]! + (v - plain[k]!) * t) as [number, number, number]);
 }
 
 /** The colour of an encoded frame (JPEG), see `weightedFrameColor`. */

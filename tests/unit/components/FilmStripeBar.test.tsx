@@ -1,9 +1,9 @@
 import { describe, it, expect, vi, afterEach } from 'vitest';
 import { render, screen, fireEvent, act } from '@testing-library/react';
-import FilmStripeBar, { TOUCH_HOLD_MS } from '@/components/common/FilmStripeBar';
+import FilmStripeBar, { TOUCH_HOLD_MS, popoverBox } from '@/components/common/FilmStripeBar';
 
-// Hover rules of the film stripe — only a hover shows the preview, never a click;
-// touch shows it while a finger holds or slides. See specs/games/film-stripe.md.
+// Hover rules of the film stripe — a mouse hover or click shows the preview; touch
+// shows it while a finger holds or slides, a tap pins it. See specs/games/film-stripe.md.
 
 const COLORS = ['#100000', '#200000', '#300000', '#400000'];
 
@@ -108,6 +108,28 @@ describe('FilmStripeBar hover', () => {
     fireEvent.pointerMove(hover, { clientX: 150, pointerType: 'mouse' });
     unmount();
     expect(onHoverChange).toHaveBeenLastCalledWith(null);
+  });
+
+  it("portals the popover to <body>, out of any card's stacking context", () => {
+    const { hover, container } = setup();
+    fireEvent.pointerMove(hover, { clientX: 150, pointerType: 'mouse' });
+    const popover = document.querySelector<HTMLElement>('.film-stripe-hover__popover')!;
+    expect(popover.parentElement).toBe(document.body);
+    expect(container.contains(popover)).toBe(false);
+    expect(popover.style.left).toMatch(/px$/);
+  });
+
+  it('places the popover in the viewport: sliding along the stripe, on the roomier side', () => {
+    const viewport = { width: 1000, height: 800 };
+    const rect = { left: 100, width: 800, top: 600, bottom: 640 };
+    const first = popoverBox(rect, 0, 4, viewport, 400, 16 / 9);
+    const last = popoverBox(rect, 3, 4, viewport, 400, 16 / 9);
+    expect(first).toMatchObject({ side: 'above', width: 400, offset: 800 - 600 + 6 });
+    expect(first.left).toBeCloseTo(100 + 0.125 * 400);
+    expect(last.left).toBeCloseTo(100 + 0.875 * 400);
+    // Near the top of the viewport it opens below, capped at the stripe's width.
+    const below = popoverBox({ left: 0, width: 300, top: 50, bottom: 90 }, 1, 4, viewport, 400, 16 / 9);
+    expect(below).toMatchObject({ side: 'below', width: 300, offset: 96 });
   });
 
   it('draws a hover marker driven from outside', () => {

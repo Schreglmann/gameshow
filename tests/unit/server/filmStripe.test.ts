@@ -99,6 +99,30 @@ describe('colour maths', () => {
     expect(r).toBeGreaterThan(g);
   });
 
+  it('keeps a black-and-white frame grey when only a tiny logo has colour', () => {
+    // 0.5 % red TV logo on a grey scene: the plain average, not a brown line.
+    const [r, g, b] = channels(weightedFrameColor(pixels([995, [100, 100, 100]], [5, [220, 20, 30]])));
+    expect(Math.max(r, g, b) - Math.min(r, g, b)).toBeLessThanOrEqual(4);
+  });
+
+  it('counts the colour share among lit pixels only, so black bars do not hide a colour', () => {
+    // 60 % letterbox black, 38 % grey, 2 % orange: 5 % of the lit area is coloured.
+    const [r, , b] = channels(weightedFrameColor(pixels([600, [0, 0, 0]], [380, [110, 110, 110]], [20, [240, 120, 20]])));
+    expect(r - b).toBeGreaterThan(60);
+  });
+
+  it('blends between grey and the weighted colour around the threshold', () => {
+    const chroma = (coloured: number) => {
+      const [r, g, b] = channels(weightedFrameColor(pixels([1000 - coloured, [110, 110, 110]], [coloured, [240, 120, 20]])));
+      return Math.max(r, g, b) - Math.min(r, g, b);
+    };
+    const grey = chroma(10); // 1 %
+    const half = chroma(20); // 2 %
+    const full = chroma(30); // 3 %
+    expect(grey).toBeLessThan(half);
+    expect(half).toBeLessThan(full);
+  });
+
   it('raises chroma without leaving the gamut and leaves greys alone', () => {
     const [r, g, b] = boostChroma([150, 110, 90], 1.4);
     expect(r - b).toBeGreaterThan(150 - 90);

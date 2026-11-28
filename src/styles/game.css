@@ -2216,24 +2216,17 @@ textarea {
     box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.7);
 }
 
+/* Portaled to <body> and placed in px by FilmStripeBar (popoverBox), so no card's
+ * stacking context can paint over it. */
 .film-stripe-hover__popover {
-    position: absolute;
-    z-index: 20;
+    position: fixed;
+    z-index: 10000;
     box-sizing: border-box;
     padding: 4px;
     border-radius: 8px;
     background: rgba(10, 10, 14, 0.92);
     box-shadow: 0 6px 24px rgba(0, 0, 0, 0.45), 0 0 0 1px rgba(255, 255, 255, 0.12);
     pointer-events: none;
-}
-
-/* FilmStripeBar picks the side with more room (previewPlacement). */
-.film-stripe-hover__popover--above {
-    bottom: calc(100% + 6px);
-}
-
-.film-stripe-hover__popover--below {
-    top: calc(100% + 6px);
 }
 
 /* Content of the popover (FilmFramePreview): the frame a colour was taken from. */

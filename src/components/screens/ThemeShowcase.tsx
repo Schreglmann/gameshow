@@ -3166,7 +3166,7 @@ function AdminShowcase() {
           <div className="film-stripe-bar film-stripe-bar--fit" style={{ background: `linear-gradient(90deg, ${SHOWCASE_FILM_STRIPE.filter((_, i) => i % 16 === 0).join(', ')})` }}>
             <div className="film-stripe-bar__marker film-stripe-bar__marker--hover" style={{ left: '30%' }} />
           </div>
-          <div className="film-stripe-hover__popover film-stripe-hover__popover--above" style={{ left: '30%', transform: 'translateX(-30%)', width: 'min(480px, 100%)' }}>
+          <div className="film-stripe-hover__popover film-stripe-hover__popover--above" style={{ position: 'absolute', bottom: 'calc(100% + 6px)', zIndex: 1, left: '30%', transform: 'translateX(-30%)', width: 'min(480px, 100%)' }}>
             <FilmFramePreview path="showcase.m4v" stripe={SHOWCASE_FILM_STRIPE_STATUS} index={48} />
           </div>
         </div>
