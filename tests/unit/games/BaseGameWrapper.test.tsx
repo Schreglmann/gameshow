@@ -7,7 +7,8 @@ import { MusicProvider } from '@/context/MusicContext';
 import BaseGameWrapper from '@/components/games/BaseGameWrapper';
 import { useFullscreen, useRegisterFullscreenMedia, type FullscreenMedia } from '@/context/FullscreenContext';
 import { __emitChannelForTests } from '@/services/useBackendSocket';
-import { getShowPosition, hydratePlaythroughStore, noteShowPhase, peekBootResume, setShowPosition } from '@/utils/gamePlaythroughStore';
+import { getShowPosition, hydratePlaythroughStore, noteShowPhase, peekBootResume, peekResumeOffer, setShowPosition } from '@/utils/gamePlaythroughStore';
+import * as backendSocket from '@/services/useBackendSocket';
 
 vi.mock('@/services/api', () => ({
   fetchSettings: vi.fn().mockResolvedValue({
@@ -361,43 +362,111 @@ describe('BaseGameWrapper (shared game shell)', () => {
     });
   });
 
-  // A reload of the show tab resumes the phase the game was in. See specs/crash-recovery.md.
-  describe('reload resume', () => {
+  // A reload restarts the game at its title screen and offers a way back to where
+  // it was ("Zurück zu Frage N"). See specs/crash-recovery.md.
+  describe('reload resume offer', () => {
     function reloadedIn(phase: 'rules' | 'game' | 'points', gameIndex = 2) {
       setShowPosition(gameIndex, 'quiz/v1');
       noteShowPhase(gameIndex, phase);
       hydratePlaythroughStore();
     }
 
-    it('reopens in the game phase without the landing or rules screens', async () => {
+    type Ctrl = { id: string; type: string; label?: string };
+    function controlsSpy() {
+      const spy = vi.spyOn(backendSocket, 'sendWs');
+      const last = () => {
+        const calls = spy.mock.calls.filter(([ch]) => ch === 'gamemaster-controls');
+        return (calls[calls.length - 1]?.[1] as { controls?: Ctrl[] })?.controls ?? [];
+      };
+      return { spy, last };
+    }
+
+    it('restarts at the title screen and shows the hint', async () => {
       reloadedIn('game');
-      renderWrapper({ currentIndex: 2 });
-      await waitFor(() => expect(screen.getByText('Spielinhalt')).toBeInTheDocument());
-      expect(screen.queryByText('Regeln:')).not.toBeInTheDocument();
-    });
-
-    it('reopens on the rules screen', async () => {
-      reloadedIn('rules');
-      renderWrapper({ currentIndex: 2 });
-      await waitFor(() => expect(screen.getByText('Regeln:')).toBeInTheDocument());
-    });
-
-    it('reopens on the award screen', async () => {
-      reloadedIn('points');
-      renderWrapper({ currentIndex: 2 });
-      await waitFor(() => expect(screen.getByText('Punkte vergeben')).toBeInTheDocument());
-    });
-
-    it('ignores a saved position for another game index', async () => {
-      reloadedIn('game', 5);
       renderWrapper({ currentIndex: 2 });
       await waitFor(() => expect(screen.getByText('Testspiel')).toBeInTheDocument());
       expect(screen.queryByText('Spielinhalt')).not.toBeInTheDocument();
+      expect(screen.getByTestId('resume-offer-hint')).toHaveTextContent('Seite neu geladen');
+      expect(screen.getByRole('button', { name: /Zurück zum Spiel/ })).toBeInTheDocument();
     });
 
-    it('records phase changes and drops the token once the resumed phase is left', async () => {
+    it('makes no offer after a reload on the rules screen', async () => {
+      reloadedIn('rules');
+      renderWrapper({ currentIndex: 2 });
+      await waitFor(() => expect(screen.getByText('Testspiel')).toBeInTheDocument());
+      expect(screen.queryByTestId('resume-offer-hint')).not.toBeInTheDocument();
+    });
+
+    it('ignores an offer for another game index', async () => {
+      reloadedIn('game', 5);
+      renderWrapper({ currentIndex: 2 });
+      await waitFor(() => expect(screen.getByText('Testspiel')).toBeInTheDocument());
+      expect(screen.queryByTestId('resume-offer-hint')).not.toBeInTheDocument();
+    });
+
+    it('the show button jumps back into the game phase without a click-through', async () => {
+      const onRulesShow = vi.fn();
+      reloadedIn('game');
+      renderWrapper({ currentIndex: 2, onRulesShow });
+      await waitFor(() => expect(screen.getByTestId('resume-offer-hint')).toBeInTheDocument());
+      await userEvent.click(screen.getByRole('button', { name: /Zurück zum Spiel/ }));
+      await waitFor(() => expect(screen.getByText('Spielinhalt')).toBeInTheDocument());
+      expect(onRulesShow).toHaveBeenCalledTimes(1);
+      expect(screen.queryByTestId('resume-offer-hint')).not.toBeInTheDocument();
+      expect(getShowPosition()?.phase).toBe('game');
+    });
+
+    it('the gamemaster button jumps back to the award screen', async () => {
+      const onNextShow = vi.fn();
+      const { spy, last } = controlsSpy();
+      reloadedIn('points');
+      renderWrapper({ currentIndex: 2, onNextShow });
+      await waitFor(() => expect(last().find(c => c.id === 'resume-previous')?.label)
+        .toBe('Zurück zur Punktevergabe (vor dem Neuladen)'));
+      await sendGmCommand('resume-previous');
+      await waitFor(() => expect(screen.getByText('Punkte vergeben')).toBeInTheDocument());
+      expect(onNextShow).toHaveBeenCalledTimes(1);
+      await waitFor(() => expect(last().find(c => c.id === 'resume-previous')).toBeUndefined());
+      spy.mockRestore();
+    });
+
+    it('the show hint hides after 10 s, the gamemaster button stays', async () => {
+      vi.useFakeTimers({ shouldAdvanceTime: true });
+      try {
+        const { spy, last } = controlsSpy();
+        reloadedIn('game');
+        renderWrapper({ currentIndex: 2 });
+        await waitFor(() => expect(screen.getByTestId('resume-offer-hint')).toBeInTheDocument());
+        act(() => { vi.advanceTimersByTime(10_000); });
+        expect(screen.queryByTestId('resume-offer-hint')).not.toBeInTheDocument();
+        expect(last().find(c => c.id === 'resume-previous')).toBeDefined();
+        spy.mockRestore();
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    it('continuing normally drops the offer on both surfaces', async () => {
+      const { spy, last } = controlsSpy();
       reloadedIn('game');
       renderWrapper({ currentIndex: 2 });
+      await waitFor(() => expect(screen.getByTestId('resume-offer-hint')).toBeInTheDocument());
+      pressArrowRight(); // landing → rules
+      await waitFor(() => expect(screen.getByText('Regeln:')).toBeInTheDocument());
+      expect(screen.queryByTestId('resume-offer-hint')).not.toBeInTheDocument();
+      expect(peekResumeOffer()).toBeNull();
+      pressArrowLeft(); // back to the title screen: the offer does not return
+      await waitFor(() => expect(screen.getByText('Testspiel')).toBeInTheDocument());
+      expect(screen.queryByTestId('resume-offer-hint')).not.toBeInTheDocument();
+      await waitFor(() => expect(last().find(c => c.id === 'resume-previous')).toBeUndefined());
+      spy.mockRestore();
+    });
+
+    it('drops the resume token once the resumed phase is left', async () => {
+      reloadedIn('game');
+      renderWrapper({ currentIndex: 2 });
+      await waitFor(() => expect(screen.getByTestId('resume-offer-hint')).toBeInTheDocument());
+      await sendGmCommand('resume-previous');
       await waitFor(() => expect(screen.getByText('Spielinhalt')).toBeInTheDocument());
       expect(peekBootResume()).not.toBeNull();
       pressArrowLeft(); // game → rules

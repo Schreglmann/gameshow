@@ -1,7 +1,6 @@
 import { defineConfig, type Plugin } from 'vite';
 import path from 'path';
 import { sharedPlugins, sharedResolve, sharedServer, projectRoot } from './vite.config.shared.ts';
-import { hardReloadCookieHeader, isHardReloadNavigation, isShowPath } from './server/hard-reload.ts';
 
 // Route /, /show*, /admin*, /gamemaster* to their respective subdirectory
 // index.html so Vite's dev server serves the right entry instead of falling
@@ -31,12 +30,6 @@ function multiAppRewrite(): Plugin {
         if (iconPath) {
           req.url = iconPath[1] + q;
           return next();
-        }
-
-        // Cmd+Shift+R on the show restarts the current game — same one-shot
-        // cookie the prod server sets. See server/hard-reload.ts.
-        if (isShowPath(urlPath) && !/\.[a-z0-9]+$/i.test(urlPath) && isHardReloadNavigation(req.method, req.headers)) {
-          res.setHeader('Set-Cookie', hardReloadCookieHeader());
         }
 
         for (const app of ['show', 'admin', 'gamemaster']) {

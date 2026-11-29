@@ -1,0 +1,93 @@
+/* ── "Zurück zu Frage N" after a reload — see specs/crash-recovery.md ──
+   Bottom-left. The timers also live there, but only in the game phase; the
+   hint shows only on the title screen. */
+.resume-offer-hint {
+  position: fixed;
+  bottom: 20px;
+  left: clamp(16px, 2vw, 32px);
+  z-index: 100000; /* above the music controls (99999), below the hold overlay */
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: clamp(6px, 0.8vw, 10px);
+  max-width: calc(100vw - 32px);
+  padding: clamp(10px, 1.2vw, 16px) clamp(12px, 1.4vw, 18px) clamp(12px, 1.4vw, 18px);
+  border-radius: 14px;
+  background: rgba(0, 0, 0, 0.82);
+  backdrop-filter: blur(10px);
+  box-shadow: 0 6px 24px rgba(0, 0, 0, 0.45);
+  color: rgba(var(--text-rgb), 0.85);
+  font-size: clamp(13px, 1.1vw, 17px);
+  overflow: hidden;
+  cursor: default;
+  animation: resume-offer-in 0.3s ease-out;
+}
+
+.resume-offer-hint--inline {
+  position: relative;
+  bottom: auto;
+  left: auto;
+  z-index: auto;
+  max-width: none;
+  width: max-content;
+  animation: none;
+}
+
+.resume-offer-hint__caption {
+  font-size: 0.85em;
+  letter-spacing: 0.02em;
+  opacity: 0.8;
+}
+
+.resume-offer-hint__btn {
+  border: none;
+  border-radius: 10px;
+  padding: clamp(8px, 0.9vw, 12px) clamp(12px, 1.4vw, 18px);
+  background: linear-gradient(135deg, var(--accent-from), var(--accent-to));
+  color: var(--text-on-accent);
+  font: inherit;
+  font-weight: 700;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: filter 0.15s ease;
+}
+
+.resume-offer-hint__btn:hover,
+.resume-offer-hint__btn:focus-visible {
+  filter: brightness(1.08);
+}
+
+/* Remaining time: shrinks from full width to nothing over RESUME_HINT_MS. */
+.resume-offer-hint__bar {
+  position: absolute;
+  left: 0;
+  bottom: 0;
+  height: 3px;
+  width: 100%;
+  background: var(--accent-to);
+  transform-origin: left center;
+  animation-name: resume-offer-countdown;
+  animation-timing-function: linear;
+  animation-fill-mode: forwards;
+}
+
+@keyframes resume-offer-countdown {
+  from { transform: scaleX(1); }
+  to { transform: scaleX(0); }
+}
+
+@keyframes resume-offer-in {
+  from { opacity: 0; transform: translateY(8px); }
+  to { opacity: 1; transform: none; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .resume-offer-hint { animation: none; }
+}
+
+@media (max-width: 576px) {
+  .resume-offer-hint {
+    left: 16px;
+    bottom: 12px;
+  }
+}

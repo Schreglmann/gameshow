@@ -17,7 +17,8 @@ html.show-controls-hidden #teamAssignmentText,
 html.show-controls-hidden .team-member-row:has(.team-member-input:placeholder-shown),
 html.show-controls-hidden #startPrompt,
 html.show-controls-hidden .cache-preflight-banner__btn,
-html.show-controls-hidden .install-button-wrapper--frontend {
+html.show-controls-hidden .install-button-wrapper--frontend,
+html.show-controls-hidden .resume-offer-hint {
   display: none !important;
 }
 

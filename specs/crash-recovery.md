@@ -2,7 +2,7 @@
 
 ## Goal
 
-When the Node server dies during a live show, it comes back by itself within about a second and records why it died. The show and gamemaster screens show that the server is unreachable, the projector keeps the main-show slot after the restart, and a reload of the show tab lands on the same game, phase and question in the same shuffled order.
+When the Node server dies during a live show, it comes back by itself within about a second and records why it died. The show and gamemaster screens show that the server is unreachable, the projector keeps the main-show slot after the restart, and a reload of the show tab restarts the game it was on, with the same shuffled question order, and offers a one-click way back to the question it was on.
 
 ## Acceptance criteria
 
@@ -38,19 +38,26 @@ When the Node server dies during a live show, it comes back by itself within abo
 - [x] Both components have examples in `ThemeShowcase`.
 - [x] Before the chunk-load recovery reloads the page, it waits until `GET /api/health` answers, so a failed chunk during an outage does not reload onto the browser's error page.
 
-### Resume after reload
-- [x] The playthrough store (shuffle seed, play order, high-water mark, question cursor, phase per game) and the show's current position `{ gameIndex, gameId }` persist in the tab's `sessionStorage` under `show:playthrough`.
-- [x] Reloading the show tab on `/game?index=N` reopens game N in the same phase (title, rules, game, award) and, in the game phase, on the same question, with the same question order for randomised games.
-- [x] The resume applies only when the saved position's `gameIndex` and `gameId` match the URL index and the loaded game. A different game opens on its title screen as before.
-- [x] The resume applies only to the first game opened after the reload. Navigating to another game and back uses the normal back-review behaviour.
-- [x] Corrupt or missing `sessionStorage` falls back to the current behaviour without errors.
-
-### Hard reload restarts the game
-- [x] A hard reload (Cmd+Shift+R in Chrome/Firefox, Cmd+Opt+R in Safari, where Cmd+Shift+R is Reader mode) of `/game?index=N` opens game N on its title screen and then at its first question. The question order stays the same (seed + play order are kept); the game's question cursor and high-water mark go back to 0. Other games keep their saved state. A normal reload (Cmd+R) still resumes as above.
-- [x] Detection: the browser reports both reloads as `'reload'`, but the navigation request differs — a hard reload sends `Cache-Control: no-cache` / `Pragma: no-cache`, a normal one `max-age=0`. The server (`server/hard-reload.ts`, prod middleware before `express.static`; the `multiAppRewrite` middleware in `vite.config.dev.ts` under `npm run dev`) answers such a `/show/...` navigation with `Set-Cookie: show-hard-reload=1; Path=/show; Max-Age=30`. The show reads and deletes it once at boot (`src/utils/hardReload.ts`), before the playthrough store hydrates.
-- [x] On a hard reload the show also drops React Router's `resumeAtEnd` history state, so a game entered via back-navigation does not reopen at its last question.
+### Reload restarts the game
+- [x] The playthrough store (shuffle seed, play order, high-water mark, question cursor per game) and the show's current position `{ gameIndex, gameId, phase }` persist in the tab's `sessionStorage` under `show:playthrough`.
+- [x] Every reload of the show tab on `/game?index=N` — normal (Cmd+R) or cache-bypassing (Cmd+Shift+R), the show no longer tells them apart — opens game N on its title screen. The question order stays the same (seed + play order are kept); the game's question cursor and high-water mark go back to 0. Other games keep their saved state.
+- [x] At boot the show drops React Router's history state, so a game entered via back-navigation does not reopen at its last question (`resumeAtEnd`).
 - [x] Points, scores and jokers are not reset: points booked during the restarted game stay, as after a run-of-show jump.
-- Caveat: with DevTools' "Disable cache" on, every reload is a hard reload.
+- [x] Corrupt or missing `sessionStorage` falls back to a fresh start without errors.
+
+### Resume offer ("Zurück zu Frage N")
+- [x] When the reload happened in the game phase or on the award screen, the store keeps a **resume offer**: the saved phase, question cursor and high-water mark. Reloads on the title or rules screen make no offer.
+- [x] The offer applies only when the loaded game matches the saved position (`gameIndex` and `gameId`); otherwise it is dropped.
+- [x] Show: while the restarted game is on its title screen, a hint card in the bottom-left corner reads "Seite neu geladen" with a button "Zurück zu Frage N" ("Zurück zum Beispiel" for play index 0, "Zurück zur Punktevergabe" for the award screen, "Zurück zum Spiel" for a game without a question order, e.g. Quizjagd). It disappears after 10 s, when the title screen is left, or when the button is used. A thin bar shows the remaining time. The card hides with the GM's "Show-Buttons ausblenden" toggle.
+- [x] Gamemaster: while the restarted game is on its title screen, the landing-phase controls contain a `button` control `resume-previous` with the label "Zurück zu Frage N (vor dem Neuladen)" (same wording rules). No time limit; it disappears when the title screen is left or the offer is used.
+- [x] Using the offer (show button or GM `resume-previous` command) jumps straight to the saved phase and, in the game phase, the saved question, and restores the high-water mark. It runs the same side effects as reaching that phase normally (`onRulesShow` for the game phase — fades out background music —, `onNextShow` for the award screen) but does not reset an auto-scored game's tally.
+- [x] Leaving the title screen any other way (forward, back, another game) drops the offer for good. A second reload while the offer is still open keeps it.
+
+### Fresh question order after clearing localStorage
+- [x] The store is tied to a deck session token in `localStorage` (`show:deckSession`, a random id). The `sessionStorage` snapshot records the token it was written under.
+- [x] At boot, when the token is missing (localStorage was cleared) or differs from the snapshot's, the snapshot is discarded: every game deals a new question order, and there is no position or resume offer. A new token is written.
+- [x] When the show moves to a different game and the token is missing or changed (localStorage cleared while the tab stayed open), the stored orders are discarded the same way. A live refresh of the running game never checks, so a running game is never re-dealt.
+- [x] A missing token counts as "localStorage cleared" only when a new token can be saved (written and read back). When it cannot (storage full, blocked, removed by an extension), the snapshot is kept under its own session — otherwise every reload would discard it and no resume offer would ever appear — and the show logs one `console.warn`.
 
 ## State / data changes
 
@@ -58,18 +65,19 @@ When the Node server dies during a live show, it comes back by itself within abo
 - `SystemStatusResponse` gains `lastCrash: { at: string; reason: string } | null` (HTTP `GET /api/backend/system-status` and the `system-status` WS channel).
 - New server sidecar `.show-presence.json` → `{ activeShowId: string }` (gitignored).
 - New server log folder `logs/` (gitignored): `crash.log`, `last-crash.json`, `server-YYYY-MM-DD.log`.
-- `gamePlaythroughStore` entries gain `cursor: number` and `phase`; the store gains `position: { gameIndex, gameId } | null`. Persisted to `sessionStorage` (`show:playthrough`) by the store itself — a utility module, not a component, like `saveQueue`. No `AppState` change: teams and points keep living in localStorage through the reducer.
+- `gamePlaythroughStore` entries gain `cursor: number`; the store gains `position: { gameIndex, gameId, phase } | null`, `resumeOffer: { gameIndex, gameId, phase, cursor: number | null, highWater } | null` and the deck session token. Persisted to `sessionStorage` (`show:playthrough`, with `session` + `resumeOffer`) and `localStorage` (`show:deckSession`) by the store itself — a utility module, not a component, like `saveQueue`. No `AppState` change: teams and points keep living in localStorage through the reducer.
+- New gamemaster control id `resume-previous` (a `button` control in the landing phase; the command carries no value).
 
 ## UI behaviour
 
-- **Show:** `ConnectionDot` in the bottom-left corner, `clamp()`-sized, muted red, no text. Visible only after 3 s offline so short blips never flash it for the audience.
+- **Show:** `ResumeOfferHint` card in the bottom-left corner (free on the title screen — the timers there run only in the game phase), `clamp()`-sized, no icon. `ConnectionDot` in the top-left corner, `clamp()`-sized, muted red, no text. Visible only after 3 s offline so short blips never flash it for the audience.
 - **Gamemaster:** `GmConnectionBanner` across the top of the gamemaster screen.
 - **Admin:** one line in the system-status card.
 
 ### Limits
-- Within a question the show resumes at its start: the answer is hidden again, clue and reveal steps reset, the award screen's winner selection is lost.
+- Using the resume offer re-opens the question at its start: the answer is hidden again, clue and reveal steps reset, the award screen's winner selection is lost.
 - Inline-scored games (bet-quiz, quizjagd, final-quiz, wer-kennt-mehr `count`) keep the points already booked in team state. The gamemaster must not score the resumed question twice; `scoreHistory` shows what was booked.
-- Quizjagd does not use the live question index and resumes only to its phase, at the start of the game.
+- Quizjagd does not use the live question index; its resume offer returns only to the game phase, at the start of the game.
 - `sessionStorage` does not survive closing the tab without the browser's session restore.
 - A reload while the server is down still fails (no offline caching, see [pwa.md](pwa.md)).
 - If the server process is stuck in a NAS kernel call, SIGKILL only takes effect once that call returns (see [nas-freeze-resilience.md](nas-freeze-resilience.md)); the watchdog then restarts it.

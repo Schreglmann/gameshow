@@ -15,7 +15,6 @@
     "vite.config.frontend.ts",
     "vite.config.admin.ts",
     "vite.config.gamemaster.ts",
-    "vite.config.dev.ts",
-    "server/hard-reload.ts"
+    "vite.config.dev.ts"
   ]
 }

@@ -782,7 +782,8 @@ With `npm start`, a crashed server restarts by itself within about a second. Not
 
 - The show and the gamemaster reconnect on their own. While the server is unreachable, the show displays a small red dot in the top-left corner (after 3 s), and the gamemaster displays "Server getrennt – verbinde neu…". A command tapped in that state is **not** sent ("Befehl nicht gesendet") — tap it again once the banner is gone.
 - The projector stays the main show, even if a second show tab is open.
-- If you do reload the show tab, it reopens the same game, phase and question, in the same order. Within the question it starts over: the answer is hidden again. Points already awarded stay — don't award the resumed question twice.
+- If you do reload the show tab, the current game starts again at its title screen, with the questions in the same order. For 10 seconds a card in the bottom-left corner offers **Zurück zu Frage N** (or **Zurück zur Punktevergabe**); the gamemaster shows the same button until you move on. It reopens the question at its start: the answer is hidden again. Points already awarded stay — don't award that question twice.
+- Before a new gameshow, clear the show's localStorage (browser DevTools → Application → Local Storage). The next reload deals every game a new question order.
 - The **System** tab shows "Letzter Absturz" with the time and reason. The full trace is in `logs/crash.log`.
 
 ---

@@ -32,6 +32,7 @@ import SaveStatusToast from '@/components/backend/SaveStatusToast';
 import RetryImage from '@/components/common/RetryImage';
 import AssetReloadButton from '@/components/common/AssetReloadButton';
 import ConnectionDot from '@/components/common/ConnectionDot';
+import ResumeOfferHint from '@/components/common/ResumeOfferHint';
 import GmConnectionBanner from '@/components/common/GmConnectionBanner';
 import type { RulesPreset } from '@/types/config';
 import '@/admin.css';
@@ -387,6 +388,15 @@ function FrontendShowcase() {
         <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
           <ConnectionDot forceVisible inline />
           <span>Erscheint oben links, wenn der Server länger als 3 s nicht erreichbar ist.</span>
+        </div>
+      </Section>
+
+      {/* Real component, rendered in-flow and without its 10 s timeout.
+          See specs/crash-recovery.md. */}
+      <Section title="Nach dem Neuladen (Hinweis unten links)">
+        <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'flex-end', gap: 16 }}>
+          <ResumeOfferHint inline offer={{ phase: 'game', cursor: 4 }} onResume={() => {}} />
+          <ResumeOfferHint inline offer={{ phase: 'points', cursor: null }} onResume={() => {}} />
         </div>
       </Section>
 

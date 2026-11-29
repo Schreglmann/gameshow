@@ -15,7 +15,8 @@ import { FullscreenProvider, type FullscreenMedia } from '@/context/FullscreenCo
 import { Lightbox, VideoLightbox } from '@/components/layout/Lightbox';
 import { useWsChannel } from '@/services/useBackendSocket';
 import type { QuestionOrderHandle } from '@/hooks/useQuestionOrder';
-import { bootResumePhase, clearBootResume, noteShowPhase } from '@/utils/gamePlaythroughStore';
+import { acceptResumeOffer, bootResumePhase, clearBootResume, noteShowPhase, resumeOfferFor, type ResumeOffer } from '@/utils/gamePlaythroughStore';
+import ResumeOfferHint, { resumeOfferLabel } from '@/components/common/ResumeOfferHint';
 import type { GamemasterAnswerData, GamemasterControl, GamemasterCommand, GamemasterScrollAnchor, GamePhase, ShowHoldState } from '@/types/game';
 import { PHASE_SCREEN_LABELS } from '@/types/game';
 
@@ -128,21 +129,29 @@ export default function BaseGameWrapper({
   order,
   children,
 }: BaseGameWrapperProps) {
-  // A reload of the show tab resumes the phase it was in (specs/crash-recovery.md).
+  // An armed boot-resume token opens the phase it names (specs/crash-recovery.md).
   // Otherwise a back-arrival resumes in the game phase (skips landing/rules) and
   // a normal forward/fresh entry starts at the title (specs/game-back-review.md).
   const [initialPhase] = useState<Phase>(() =>
     (typeof currentIndex === 'number' ? bootResumePhase(currentIndex) : null) ?? (resumeAtEnd ? 'game' : 'landing'),
   );
   const [phase, setPhase] = useState<Phase>(initialPhase);
-  // Record the phase so a reload can resume it, and drop the reload token once
-  // the resumed phase is left — re-entering the game phase later starts at
-  // question 0 as usual, not at the question the reload resumed.
+  // After a reload restarted this game: where the show was, offered on the title
+  // screen as "Zurück zu Frage N" (show hint + gamemaster button). Ends once the
+  // title screen is left. See specs/crash-recovery.md.
+  const [resumeOffer, setResumeOffer] = useState<ResumeOffer | null>(() =>
+    initialPhase === 'landing' && typeof currentIndex === 'number' ? resumeOfferFor(currentIndex) : null,
+  );
+  // The phase the resume token was armed for — the initial one, or the one the
+  // offer jumped to. Leaving it drops the token, so re-entering the game phase
+  // later starts at question 0 as usual.
+  const resumedPhaseRef = useRef<Phase>(initialPhase);
   useEffect(() => {
     if (typeof currentIndex !== 'number') return;
     noteShowPhase(currentIndex, phase);
-    if (phase !== initialPhase) clearBootResume();
-  }, [currentIndex, phase, initialPhase]);
+    if (phase !== resumedPhaseRef.current) clearBootResume();
+    if (phase !== 'landing') setResumeOffer(null);
+  }, [currentIndex, phase]);
   // The resume is a ONE-SHOT: once the game phase is left (reviewed back to the
   // start), a later forward re-entry must start at question 0, so we stop
   // signalling resume to the game the moment we first leave the game phase.
@@ -404,6 +413,19 @@ export default function BaseGameWrapper({
     }
   }, [phase, navHandler, autoScored, currentIndex, gameDispatch]);
 
+  // Jump back to where the show was before the reload. The game component
+  // mounts with the phase change and reads the armed token for its question.
+  const handleResumeOffer = useCallback(() => {
+    if (phase !== 'landing' || typeof currentIndex !== 'number') return;
+    const offer = acceptResumeOffer(currentIndex);
+    setResumeOffer(null);
+    if (!offer) return;
+    resumedPhaseRef.current = offer.phase;
+    setPhase(offer.phase);
+    if (offer.phase === 'game') onRulesShow?.();
+    else onNextShow?.();
+  }, [phase, currentIndex, onRulesShow, onNextShow]);
+
   const handleBackNav = useCallback(() => {
     setFullscreenOpen(false);
     setFullscreenOverride(null);
@@ -589,7 +611,16 @@ export default function BaseGameWrapper({
       // Back is always available here — the landing phase steps out to the
       // previous game / global rules / start page, and the rules phase steps
       // back to landing — so the gamemaster back button is always shown.
-      return [{ type: 'nav', id: 'nav' } as GamemasterControl];
+      const controls: GamemasterControl[] = [{ type: 'nav', id: 'nav' }];
+      if (phase === 'landing' && resumeOffer) {
+        controls.push({
+          type: 'button',
+          id: 'resume-previous',
+          label: `${resumeOfferLabel(resumeOffer)} (vor dem Neuladen)`,
+          variant: 'primary',
+        });
+      }
+      return controls;
     }
     if (phase === 'game') {
       return [
@@ -662,7 +693,7 @@ export default function BaseGameWrapper({
       return controls;
     }
     return [];
-  }, [phase, gameControls, navState.hideForward, navState.hideBack, gameState.teams, gameState.settings.teamMirrorEnabled, teamCount, activeTeams, autoAward, selectedWinners, anyWinnerSelected, perCorrectAnswer, tallyByTeam]);
+  }, [phase, resumeOffer, gameControls, navState.hideForward, navState.hideBack, gameState.teams, gameState.settings.teamMirrorEnabled, teamCount, activeTeams, autoAward, selectedWinners, anyWinnerSelected, perCorrectAnswer, tallyByTeam]);
 
   useGamemasterControlsSync(allControls, phase, currentIndex, hideCorrectTracker, gameState.currentGame?.totalGames, deadlineActive, timerActive, timerPaused, answerRevealed, scrollAnchors, fullscreenMedia !== null, fullscreenOpen, broadcastRemainingMs ?? undefined, activeTotalSeconds ?? undefined, activeKind ?? undefined, tickMuted, autoScored, !pointSystemEnabled);
 
@@ -892,6 +923,8 @@ export default function BaseGameWrapper({
       }
     } else if (cmd.controlId === 'nav-back') {
       handleBackNav();
+    } else if (cmd.controlId === 'resume-previous') {
+      handleResumeOffer();
     } else if (cmd.controlId.startsWith('award-toggle-')) {
       // Mirrors a tap on the show's team card. Phase-guarded so a late command from a
       // GM that hasn't caught up can't pick a winner for a game still being played.
@@ -995,7 +1028,7 @@ export default function BaseGameWrapper({
     } else {
       commandHandler?.(cmd);
     }
-  }, [handleNav, handleBackNav, handleComplete, autoAward, activeTeams, phase, toggleWinner, confirmAward, commandHandler, gameDispatch, resumePausedAudio, freezeActiveTimer, resumeActiveTimer]));
+  }, [handleNav, handleBackNav, handleResumeOffer, handleComplete, autoAward, activeTeams, phase, toggleWinner, confirmAward, commandHandler, gameDispatch, resumePausedAudio, freezeActiveTimer, resumeActiveTimer]));
 
   return (
     <FullscreenProvider value={fullscreenValue}>
@@ -1003,6 +1036,9 @@ export default function BaseGameWrapper({
         <div id="landingScreen" className="quiz-container">
           <h2>{title}</h2>
         </div>
+      )}
+      {phase === 'landing' && resumeOffer && (
+        <ResumeOfferHint offer={resumeOffer} onResume={handleResumeOffer} />
       )}
 
       {phase === 'rules' && (

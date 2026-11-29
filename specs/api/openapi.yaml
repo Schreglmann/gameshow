@@ -218,10 +218,7 @@ paths:
       operationId: internal_spaFallback
       tags: [internal]
       summary: SPA fallback — returns index.html for any unmatched path
-      description: >-
-        Production-only catch-all so deep-links into `/show/...`, `/admin/...`, `/gamemaster/...` resolve to the right PWA's `index.html`.
-        A hard-reload navigation (`Cache-Control: no-cache` or `Pragma: no-cache`) to a `/show/...` page also gets
-        `Set-Cookie: show-hard-reload=1; Path=/show; Max-Age=30`, which makes the show restart the current game (see specs/crash-recovery.md).
+      description: Production-only catch-all so deep-links into `/show/...`, `/admin/...`, `/gamemaster/...` resolve to the right PWA's `index.html`.
       parameters:
         - name: spaFallback
           in: path

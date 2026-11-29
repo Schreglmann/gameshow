@@ -274,6 +274,10 @@ channels:
       at app level (`AppContent`), not per screen, because no mounted screen owns
       both a router and a command listener. See specs/gamemaster-run-of-show.md.
 
+      `resume-previous` (no value): after a reload restarted the current game, jump
+      back to the phase and question the show was on. Offered as a `button` control
+      in the landing phase while the offer is open. See specs/crash-recovery.md.
+
   gamemaster-team-state-v3:
     address: gamemaster-team-state-v3
     messages:

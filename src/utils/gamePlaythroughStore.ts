@@ -1,6 +1,5 @@
 import type { PlayOrder } from '@/utils/questionOrder';
 import type { GamePhase } from '@/types/game';
-import { consumeHardReload } from '@/utils/hardReload';
 
 /**
  * Per-tab playthrough store, keyed by the game's stable `gameId` (the gameRef,
@@ -21,11 +20,14 @@ import { consumeHardReload } from '@/utils/hardReload';
  *
  * It also keeps the show's **position** (game index, gameId, phase). Everything
  * is written through to the tab's `sessionStorage`, so a reload of the show tab
- * reopens the same game, phase and question in the same order (the boot-resume
- * token below). `sessionStorage` rather than `localStorage`: it is per tab, so a
- * spare show tab never overwrites the projector's position. This module persists
- * itself, like `saveQueue` — it is a utility store, not React state; teams and
- * points still go through the reducer. See specs/crash-recovery.md.
+ * restarts the game it was on with the same question order, and offers a way
+ * back to where it was (the resume offer below). `sessionStorage` rather than
+ * `localStorage`: it is per tab, so a spare show tab never overwrites the
+ * projector's position. The snapshot is tied to a token in `localStorage`
+ * (`show:deckSession`): clearing localStorage before a new show deals new
+ * question orders. This module persists itself, like `saveQueue` — it is a
+ * utility store, not React state; teams and points still go through the
+ * reducer. See specs/crash-recovery.md.
  */
 interface PlaythroughEntry {
   seed: number;
@@ -43,16 +45,32 @@ export interface ShowPosition {
   phase: GamePhase;
 }
 
-/** What a reload resumes: the saved position plus the question it was on. */
+/** Where a mounting game resumes: a position plus the question it was on. */
 export interface BootResume extends ShowPosition {
   cursor: number;
 }
 
+/**
+ * Where the show was before a reload restarted its game: the phase, the question
+ * (`null` for a game without a question order, e.g. Quizjagd) and the high-water
+ * mark. Offered on the title screen as "Zurück zu Frage N".
+ */
+export interface ResumeOffer extends ShowPosition {
+  phase: 'game' | 'points';
+  cursor: number | null;
+  highWater: number;
+}
+
 const STORAGE_KEY = 'show:playthrough';
+/** localStorage key of the deck session token. See `currentSession`. */
+export const DECK_SESSION_KEY = 'show:deckSession';
 
 const entries = new Map<string, PlaythroughEntry>();
 let position: ShowPosition | null = null;
 let bootResume: BootResume | null = null;
+let resumeOffer: ResumeOffer | null = null;
+/** The deck session token the in-memory state belongs to. */
+let session: string | null = null;
 
 const PHASES: readonly GamePhase[] = ['landing', 'rules', 'game', 'points'];
 
@@ -68,22 +86,99 @@ function storage(): Storage | null {
   }
 }
 
+function localStore(): Storage | null {
+  try {
+    return typeof localStorage === 'undefined' ? null : localStorage;
+  } catch {
+    return null;
+  }
+}
+
+function newToken(): string {
+  return `${Date.now().toString(36)}-${Math.floor(Math.random() * 0xffffffff).toString(36)}`;
+}
+
+/** The deck session token in localStorage, or null when there is none (cleared). */
+function readDeckSession(): string | null {
+  try { return localStore()?.getItem(DECK_SESSION_KEY) ?? null; } catch { return null; }
+}
+
+let warnedUnsaved = false;
+
+/**
+ * Writes a new deck session token to localStorage. `saved` is false when it did
+ * not stick (storage full, blocked, or removed by an extension) — then a missing
+ * token says nothing about localStorage having been cleared, and nothing may be
+ * discarded because of it.
+ */
+function startDeckSession(): { token: string; saved: boolean } {
+  const token = newToken();
+  let saved = false;
+  let error: unknown = null;
+  try {
+    localStore()?.setItem(DECK_SESSION_KEY, token);
+    saved = readDeckSession() === token;
+  } catch (e) {
+    error = e;
+  }
+  if (!saved && !warnedUnsaved) {
+    warnedUnsaved = true;
+    console.warn(`[show] Could not save "${DECK_SESSION_KEY}" to localStorage — question orders cannot be reset by clearing localStorage.`, error ?? '(write did not persist)');
+  }
+  return { token, saved };
+}
+
+/**
+ * The token the in-memory state belongs to. Adopts the one in localStorage, or
+ * starts one when there is none. Without localStorage at all the session is
+ * memory-only, and every boot deals new orders.
+ */
+function currentSession(): string {
+  if (!session) session = readDeckSession() ?? startDeckSession().token;
+  return session;
+}
+
 function persist(): void {
   const store = storage();
   if (!store) return;
   try {
-    store.setItem(STORAGE_KEY, JSON.stringify({ entries: [...entries], position }));
+    store.setItem(STORAGE_KEY, JSON.stringify({ session: currentSession(), entries: [...entries], position, resumeOffer }));
   } catch { /* quota / privacy mode — the in-memory store still works */ }
 }
 
+interface Snapshot {
+  session: string | null;
+  entries: Map<string, PlaythroughEntry>;
+  position: ShowPosition | null;
+  resumeOffer: ResumeOffer | null;
+}
+
+function parseOffer(raw: unknown): ResumeOffer | null {
+  if (!raw || typeof raw !== 'object') return null;
+  const o = raw as Partial<ResumeOffer>;
+  if (!isNonNegInt(o.gameIndex) || typeof o.gameId !== 'string' || !o.gameId) return null;
+  if (o.phase !== 'game' && o.phase !== 'points') return null;
+  if (o.cursor !== null && !isNonNegInt(o.cursor)) return null;
+  return {
+    gameIndex: o.gameIndex,
+    gameId: o.gameId,
+    phase: o.phase,
+    cursor: o.cursor,
+    highWater: isNonNegInt(o.highWater) ? o.highWater : 0,
+  };
+}
+
 /** Parses the stored snapshot. Anything malformed is dropped, never thrown. */
-export function parseSnapshot(raw: string | null): { entries: Map<string, PlaythroughEntry>; position: ShowPosition | null } {
-  const out = { entries: new Map<string, PlaythroughEntry>(), position: null as ShowPosition | null };
+export function parseSnapshot(raw: string | null): Snapshot {
+  const out: Snapshot = { session: null, entries: new Map(), position: null, resumeOffer: null };
   if (!raw) return out;
   let parsed: unknown;
   try { parsed = JSON.parse(raw); } catch { return out; }
   if (!parsed || typeof parsed !== 'object') return out;
-  const { entries: rawEntries, position: rawPos } = parsed as { entries?: unknown; position?: unknown };
+  const { session: rawSession, entries: rawEntries, position: rawPos, resumeOffer: rawOffer } =
+    parsed as { session?: unknown; entries?: unknown; position?: unknown; resumeOffer?: unknown };
+  if (typeof rawSession === 'string' && rawSession) out.session = rawSession;
+  out.resumeOffer = parseOffer(rawOffer);
   if (Array.isArray(rawEntries)) {
     for (const pair of rawEntries) {
       if (!Array.isArray(pair) || typeof pair[0] !== 'string' || !pair[1] || typeof pair[1] !== 'object') continue;
@@ -108,36 +203,68 @@ export function parseSnapshot(raw: string | null): { entries: Map<string, Playth
 }
 
 /**
- * Loads the tab's snapshot and arms the boot-resume token. Runs once at module load.
+ * Loads the tab's snapshot. Runs once at module load, i.e. on every reload.
  *
- * With `restartCurrentGame` (a hard reload, see `consumeHardReload`) the saved
- * game starts again from its title screen at its first question: its cursor and
- * high-water mark go back to 0 and no boot-resume token is armed. Its seed and
- * play order stay, so the questions come in the same order. Other games keep
- * everything.
+ * A reload restarts the saved game from its title screen: its cursor and
+ * high-water mark go back to 0, its seed and play order stay (same question
+ * order). Where it was — if that was a question or the award screen — becomes
+ * the resume offer. A second reload while that offer is still open keeps it.
+ * Other games keep everything.
+ *
+ * A snapshot written under another deck session token, or with no token left in
+ * localStorage (it was cleared), is discarded: every game deals a new order.
  */
-export function hydratePlaythroughStore(opts: { restartCurrentGame?: boolean } = {}): void {
+export function hydratePlaythroughStore(): void {
   const store = storage();
   let raw: string | null = null;
   try { raw = store?.getItem(STORAGE_KEY) ?? null; } catch { raw = null; }
   const snap = parseSnapshot(raw);
+  const token = readDeckSession();
   entries.clear();
-  for (const [k, v] of snap.entries) entries.set(k, v);
-  position = snap.position;
-  if (opts.restartCurrentGame && position) {
-    const entry = entries.get(position.gameId);
-    if (entry) entries.set(position.gameId, { ...entry, cursor: 0, highWater: 0 });
-    position = { ...position, phase: 'landing' };
-    bootResume = null;
-    persist();
+  position = null;
+  resumeOffer = null;
+  bootResume = null;
+  let fresh: boolean;
+  if (token) {
+    session = token;
+    fresh = snap.session !== token;
+  } else {
+    // No token: localStorage was cleared (or this is the first boot) — unless
+    // the token cannot be saved at all, in which case its absence means
+    // nothing and the snapshot stays valid under its own session.
+    const started = startDeckSession();
+    fresh = started.saved || !snap.session;
+    session = started.saved ? started.token : snap.session ?? started.token;
+  }
+  if (fresh) {
+    if (raw !== null) persist();
     return;
   }
-  bootResume = position
-    ? { ...position, cursor: entries.get(position.gameId)?.cursor ?? 0 }
-    : null;
+  for (const [k, v] of snap.entries) entries.set(k, v);
+  position = snap.position;
+  if (position) {
+    const entry = entries.get(position.gameId);
+    if (position.phase === 'game' || position.phase === 'points') {
+      resumeOffer = {
+        gameIndex: position.gameIndex,
+        gameId: position.gameId,
+        phase: position.phase,
+        cursor: entry?.order ? entry.cursor : null,
+        highWater: entry?.highWater ?? 0,
+      };
+    } else if (
+      position.phase === 'landing' && snap.resumeOffer &&
+      snap.resumeOffer.gameIndex === position.gameIndex && snap.resumeOffer.gameId === position.gameId
+    ) {
+      resumeOffer = snap.resumeOffer;
+    }
+    if (entry) entries.set(position.gameId, { ...entry, cursor: 0, highWater: 0 });
+    position = { ...position, phase: 'landing' };
+  }
+  persist();
 }
 
-hydratePlaythroughStore({ restartCurrentGame: consumeHardReload() });
+hydratePlaythroughStore();
 
 function entryFor(gameId: string, gen: () => number): PlaythroughEntry {
   let entry = entries.get(gameId);
@@ -200,6 +327,21 @@ export function noteHighWater(gameId: string, playIdx: number): void {
  */
 export function setShowPosition(gameIndex: number, gameId: string): void {
   if (position && position.gameIndex === gameIndex && position.gameId === gameId) return;
+  // localStorage was cleared (or another tab started a new deck session) while
+  // this tab stayed open: deal new orders from here on. Only checked on a game
+  // change, so the running game is never re-dealt.
+  const token = readDeckSession();
+  if (token !== session) {
+    const started = token ? null : startDeckSession();
+    // An unsaveable token is no sign of a cleared localStorage: keep everything.
+    if (token || started!.saved) {
+      entries.clear();
+      resumeOffer = null;
+      bootResume = null;
+      session = token ?? started!.token;
+    }
+  }
+  if (resumeOffer && (resumeOffer.gameIndex !== gameIndex || resumeOffer.gameId !== gameId)) resumeOffer = null;
   position = { gameIndex, gameId, phase: 'landing' };
   persist();
 }
@@ -208,6 +350,8 @@ export function setShowPosition(gameIndex: number, gameId: string): void {
 export function noteShowPhase(gameIndex: number, phase: GamePhase): void {
   if (!position || position.gameIndex !== gameIndex || position.phase === phase) return;
   position = { ...position, phase };
+  // Leaving the title screen ends the resume offer, used or not.
+  if (phase !== 'landing') resumeOffer = null;
   persist();
 }
 
@@ -217,20 +361,21 @@ export function getShowPosition(): ShowPosition | null {
 }
 
 /**
- * The boot-resume token: set once when the tab loads with a saved position,
- * and only valid for the first game opened after that reload, until its
- * starting phase is left. Read without side effects (safe during render).
+ * The boot-resume token: armed by `acceptResumeOffer` for the game that is
+ * jumping back, and read by its phase and question index as they initialise.
+ * Dropped once the resumed phase is left. Read without side effects (safe
+ * during render).
  */
 export function peekBootResume(): BootResume | null {
   return bootResume;
 }
 
-/** The phase a reload resumes the game at `gameIndex` in, or null. */
+/** The phase the game at `gameIndex` resumes in, or null. */
 export function bootResumePhase(gameIndex: number): GamePhase | null {
   return bootResume && bootResume.gameIndex === gameIndex ? bootResume.phase : null;
 }
 
-/** The question a reload resumes `gameId` at, or null (only in the game phase). */
+/** The question `gameId` resumes at, or null (only in the game phase). */
 export function bootResumeCursor(gameId: string | undefined): number | null {
   if (!gameId || !bootResume || bootResume.gameId !== gameId || bootResume.phase !== 'game') return null;
   return bootResume.cursor;
@@ -241,10 +386,48 @@ export function clearBootResume(): void {
   bootResume = null;
 }
 
+/** The open resume offer for the game at `gameIndex`, or null. Safe during render. */
+export function resumeOfferFor(gameIndex: number): ResumeOffer | null {
+  return resumeOffer && resumeOffer.gameIndex === gameIndex ? resumeOffer : null;
+}
+
+/** The open resume offer, whichever game it belongs to. */
+export function peekResumeOffer(): ResumeOffer | null {
+  return resumeOffer;
+}
+
+/** Drops the resume offer (the loaded game is not the one it belongs to). */
+export function clearResumeOffer(): void {
+  if (!resumeOffer) return;
+  resumeOffer = null;
+  persist();
+}
+
+/**
+ * Uses the resume offer of the game at `gameIndex`: restores its high-water
+ * mark and arms the boot-resume token, so the game's phase and question index
+ * initialise at the saved position. Returns the offer, or null if none is open.
+ */
+export function acceptResumeOffer(gameIndex: number): ResumeOffer | null {
+  const offer = resumeOfferFor(gameIndex);
+  if (!offer) return null;
+  resumeOffer = null;
+  const entry = entries.get(offer.gameId);
+  if (entry) {
+    entry.highWater = Math.max(entry.highWater, offer.highWater);
+    if (offer.cursor !== null) entry.cursor = offer.cursor;
+  }
+  bootResume = { gameIndex: offer.gameIndex, gameId: offer.gameId, phase: offer.phase, cursor: offer.cursor ?? 0 };
+  persist();
+  return offer;
+}
+
 /** Clears all stored playthrough state, in memory and in storage. Exposed for tests. */
 export function clearPlaythroughStore(): void {
   entries.clear();
   position = null;
   bootResume = null;
+  resumeOffer = null;
+  session = null;
   try { storage()?.removeItem(STORAGE_KEY); } catch { /* ignore */ }
 }

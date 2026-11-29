@@ -18,8 +18,7 @@ import SummaryScreen from '@/components/screens/SummaryScreen';
 import InactiveShowOverlay from '@/components/common/InactiveShowOverlay';
 import ShowHoldOverlay from '@/components/common/ShowHoldOverlay';
 import ConnectionDot from '@/components/common/ConnectionDot';
-import { clearBootResume } from '@/utils/gamePlaythroughStore';
-import { consumeHardReload } from '@/utils/hardReload';
+import { clearBootResume, clearResumeOffer } from '@/utils/gamePlaythroughStore';
 import { useShowPresence } from '@/hooks/useShowPresence';
 import { lazyWithRetry } from '@/utils/lazyWithRetry';
 import { installHpFlyers } from '@/utils/hpFlyers';
@@ -27,16 +26,14 @@ import { installDndCreatures } from '@/utils/dndCreatures';
 import { installMaerchenCreatures } from '@/utils/maerchenCreatures';
 import '@/index.css';
 
-// A hard reload (Cmd+Shift+R) restarts the current game (specs/crash-recovery.md).
-// The playthrough store already reset itself on import; React Router's history
-// state may still carry `resumeAtEnd` from a back-navigation, which would reopen
-// the game at its last question, so drop it before the router reads it.
-if (consumeHardReload()) {
-  try {
-    const st = window.history.state as Record<string, unknown> | null;
-    if (st && typeof st === 'object' && st.usr) window.history.replaceState({ ...st, usr: null }, '');
-  } catch { /* ignore */ }
-}
+// A reload restarts the current game (specs/crash-recovery.md). The playthrough
+// store already reset itself on import; React Router's history state may still
+// carry `resumeAtEnd` from a back-navigation, which would reopen the game at its
+// last question, so drop it before the router reads it.
+try {
+  const st = window.history.state as Record<string, unknown> | null;
+  if (st && typeof st === 'object' && st.usr) window.history.replaceState({ ...st, usr: null }, '');
+} catch { /* ignore */ }
 
 // Harry Potter theme: drive the randomised easter-egg flyers (self-gates on the active
 // theme + reduced-motion + viewport — see src/utils/hpFlyers.ts and specs/themes.md).
@@ -92,11 +89,14 @@ function AppContent() {
   // button. See specs/gamemaster-hide-show-controls.md.
   useShowControlsHidden(location.pathname !== '/theme-showcase');
 
-  // A reload resumes the game it happened on (specs/crash-recovery.md). Leaving
-  // the game flow (start page, rules, summary) ends that, so a later jump back
-  // to the same game opens it at its title screen as usual.
+  // The "Zurück zu Frage N" offer after a reload belongs to the game the reload
+  // happened on (specs/crash-recovery.md). Leaving the game flow (start page,
+  // rules, summary) ends it.
   useEffect(() => {
-    if (location.pathname !== '/game') clearBootResume();
+    if (location.pathname !== '/game') {
+      clearBootResume();
+      clearResumeOffer();
+    }
   }, [location.pathname]);
 
   return (

@@ -36,6 +36,6 @@ Out of scope: `quizjagd`, `final-quiz`, `guessing-game`, `fact-or-fake` (see AC)
 - Everything else (forward play, first-game back to global rules / start page) unchanged — see [app-navigation-flow.md](app-navigation-flow.md).
 
 ## Out of scope
-- Resuming a back-review across a reload at its *review* position: a reload reopens the question that was on screen (see [crash-recovery.md](crash-recovery.md)), with the answer hidden
+- Resuming a back-review across a reload at its *review* position: a reload restarts the game at its title screen, and its "Zurück zu Frage N" offer reopens the question that was on screen (see [crash-recovery.md](crash-recovery.md)), with the answer hidden
 - Re-displaying live per-round scoring outcomes (bet results, per-team counts) on a resumed answer screen
 - Resume-at-end for `quizjagd` / `final-quiz` / `guessing-game` / `fact-or-fake`

@@ -1,7 +1,8 @@
 import { test, expect, type Page } from '@playwright/test';
 import { isolateShowWsState, waitForGameReady } from '../_helpers/setup';
 
-// Spec: specs/crash-recovery.md — "Resume after reload".
+// Spec: specs/crash-recovery.md — "Reload restarts the game", "Resume offer",
+// "Fresh question order after clearing localStorage".
 //
 // `GET /api/game/0` is mocked with a randomised simple-quiz so the test does not
 // depend on the (encrypted) active gameshow. With ten questions the chance that a
@@ -37,34 +38,40 @@ async function nextQuestion(page: Page): Promise<void> {
   await page.waitForTimeout(250);
 }
 
-test.describe('Crash recovery — resume after reload', () => {
+async function playFirstQuestions(page: Page, count: number): Promise<string[]> {
+  await page.keyboard.press('ArrowRight'); // landing → game (no rules)
+  await expect(page.locator('.quiz-question')).toHaveText('Beispielfrage');
+  const seen: string[] = [];
+  for (let i = 0; i < count; i++) {
+    await nextQuestion(page);
+    seen.push(await questionText(page));
+  }
+  return seen;
+}
+
+test.describe('Crash recovery — reload restarts the game', () => {
   test.beforeEach(async ({ page }) => {
     await isolateShowWsState(page);
     await page.route('**/api/game/0', route => route.fulfill({ json: GAME }));
   });
 
-  test('a reload reopens the same question, in the same shuffled order', async ({ page }) => {
+  test('a reload restarts at the title screen and offers the question it was on', async ({ page }) => {
     await page.goto('/show/game?index=0');
     await waitForGameReady(page);
     await expect(page.locator('#landingScreen')).toBeVisible();
-
-    await page.keyboard.press('ArrowRight'); // landing → game (no rules)
-    await expect(page.locator('.quiz-question')).toHaveText('Beispielfrage');
-
-    const seen: string[] = [];
-    for (let i = 0; i < 4; i++) {
-      await nextQuestion(page);
-      seen.push(await questionText(page));
-    }
+    const seen = await playFirstQuestions(page, 4);
 
     await page.reload();
     await waitForGameReady(page);
 
-    // Same game, game phase (no title screen), same question.
-    await expect(page.locator('#landingScreen')).toHaveCount(0);
-    await expect(page.locator('.quiz-question')).toHaveText(seen[3]!);
+    await expect(page.locator('#landingScreen')).toBeVisible();
+    const hint = page.getByTestId('resume-offer-hint');
+    await expect(hint).toContainText('Seite neu geladen');
+    await hint.getByRole('button', { name: 'Zurück zu Frage 4' }).click();
 
-    // Same order: stepping back shows the question that came before it.
+    // Same question, in the same order: stepping back shows the one before it.
+    await expect(page.locator('.quiz-question')).toHaveText(seen[3]!);
+    await expect(hint).toHaveCount(0);
     await page.keyboard.press('ArrowLeft');
     await page.waitForTimeout(250);
     await page.keyboard.press('ArrowLeft');
@@ -72,12 +79,50 @@ test.describe('Crash recovery — resume after reload', () => {
     await expect(page.locator('.quiz-question')).toHaveText(seen[2]!);
   });
 
-  test('a reload on the title screen stays on the title screen', async ({ page }) => {
+  test('without the offer the game replays from the start in the same order', async ({ page }) => {
+    await page.goto('/show/game?index=0');
+    await waitForGameReady(page);
+    const seen = await playFirstQuestions(page, 3);
+
+    await page.reload();
+    await waitForGameReady(page);
+    await expect(page.getByTestId('resume-offer-hint')).toBeVisible();
+    const replay = await playFirstQuestions(page, 3);
+    expect(replay).toEqual(seen);
+    await expect(page.getByTestId('resume-offer-hint')).toHaveCount(0);
+  });
+
+  test('the hint disappears after 10 s', async ({ page }) => {
+    await page.goto('/show/game?index=0');
+    await waitForGameReady(page);
+    await playFirstQuestions(page, 1);
+    await page.reload();
+    await waitForGameReady(page);
+    await expect(page.getByTestId('resume-offer-hint')).toBeVisible();
+    await expect(page.getByTestId('resume-offer-hint')).toHaveCount(0, { timeout: 12_000 });
+  });
+
+  test('clearing localStorage deals a new order', async ({ page }) => {
+    await page.goto('/show/game?index=0');
+    await waitForGameReady(page);
+    const seen = await playFirstQuestions(page, 4);
+
+    await page.evaluate(() => localStorage.clear());
+    await page.reload();
+    await waitForGameReady(page);
+    await expect(page.locator('#landingScreen')).toBeVisible();
+    await expect(page.getByTestId('resume-offer-hint')).toHaveCount(0);
+    const fresh = await playFirstQuestions(page, 4);
+    expect(fresh).not.toEqual(seen);
+  });
+
+  test('a reload on the title screen stays on the title screen, without an offer', async ({ page }) => {
     await page.goto('/show/game?index=0');
     await waitForGameReady(page);
     await expect(page.locator('#landingScreen')).toBeVisible();
     await page.reload();
     await waitForGameReady(page);
     await expect(page.locator('#landingScreen')).toBeVisible();
+    await expect(page.getByTestId('resume-offer-hint')).toHaveCount(0);
   });
 });
