@@ -1,7 +1,7 @@
 // The hidden random draw on the start screen and the GM preview / popover /
 // add / reshuffle controls. See specs/team-management.md ("Verdeckte Auslosung").
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { render, screen, waitFor, act } from '@testing-library/react';
+import { render, screen, waitFor, act, fireEvent } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { BrowserRouter } from 'react-router-dom';
 import { GameProvider } from '@/context/GameContext';
@@ -11,6 +11,7 @@ import * as backendSocket from '@/services/useBackendSocket';
 import { __emitChannelForTests } from '@/services/useBackendSocket';
 import { setInactiveShowTab } from '@/services/showPresenceState';
 import HomeScreen from '@/components/screens/HomeScreen';
+import { SHOW_CONTROLS_HIDDEN_CLASS } from '@/hooks/useShowControlsHidden';
 import { fullName, normalizeRoster } from '@/utils/playerNames';
 import { player } from '../../_helpers/players';
 
@@ -346,6 +347,80 @@ describe('hidden draw on the show', () => {
     await waitFor(() => expect(document.querySelector('#teams')).not.toBeNull());
     gm('nav-forward');
     expect(mockedNavigate).toHaveBeenCalledWith('/rules');
+  });
+
+  describe('with the show buttons hidden by the gamemaster', () => {
+    // "Teams zuweisen" is hidden then, so the show's click / key navigation
+    // takes its place. See specs/gamemaster-hide-show-controls.md.
+    beforeEach(() => { document.documentElement.classList.add(SHOW_CONTROLS_HIDDEN_CLASS); });
+    afterEach(() => { document.documentElement.classList.remove(SHOW_CONTROLS_HIDDEN_CLASS); });
+
+    it('a click on the show reveals the teams, the next one advances', async () => {
+      const user = userEvent.setup();
+      renderHomeScreen();
+      await waitFor(() => expect(allDrawn()).toEqual(PLAYERS));
+      const team1 = roster('team1');
+      await user.click(document.querySelector('.draw-pool-label')!);
+      await waitFor(() => expect(document.querySelector('#teams')).not.toBeNull());
+      expect(roster('team1')).toEqual(team1);
+      expect(mockedNavigate).not.toHaveBeenCalled();
+      await user.click(screen.getByRole('heading', { level: 1 }));
+      expect(mockedNavigate).toHaveBeenCalledWith('/rules');
+    });
+
+    it('a key press reveals the teams, a held key does not skip past them', async () => {
+      renderHomeScreen();
+      await waitFor(() => expect(allDrawn()).toEqual(PLAYERS));
+      fireEvent.keyDown(window, { key: 'ArrowRight' });
+      await waitFor(() => expect(document.querySelector('#teams')).not.toBeNull());
+      fireEvent.keyDown(window, { key: 'ArrowRight', repeat: true });
+      expect(mockedNavigate).not.toHaveBeenCalled();
+      fireEvent.keyDown(window, { key: 'ArrowRight' });
+      expect(mockedNavigate).toHaveBeenCalledWith('/rules');
+    });
+
+    it('a click does nothing while nobody is in the draw', async () => {
+      mockedFetchSettings.mockResolvedValue(settings({ players: [] }));
+      const user = userEvent.setup();
+      renderHomeScreen();
+      await user.click(await screen.findByText('Noch keine Spieler'));
+      expect(localStorage.getItem('teamsRevealed')).not.toBe('true');
+      expect(document.querySelector('#teams')).toBeNull();
+      expect(mockedNavigate).not.toHaveBeenCalled();
+    });
+
+    it('a click on a team card advances after the reveal', async () => {
+      localStorage.setItem('team1', JSON.stringify(['Anna', 'Ben']));
+      localStorage.setItem('team2', JSON.stringify(['Carla', 'Dora']));
+      localStorage.setItem('teamsRevealed', 'true');
+      const user = userEvent.setup();
+      renderHomeScreen();
+      await waitFor(() => expect(document.querySelector('#teams')).not.toBeNull());
+      await user.click(document.querySelector('#team1 ul')!);
+      expect(mockedNavigate).toHaveBeenCalledWith('/rules');
+    });
+  });
+
+  it('a click on the show does not reveal the teams while the buttons are visible', async () => {
+    const user = userEvent.setup();
+    renderHomeScreen();
+    await waitFor(() => expect(allDrawn()).toEqual(PLAYERS));
+    await user.click(document.querySelector('.draw-pool-label')!);
+    fireEvent.keyDown(window, { key: 'ArrowRight' });
+    expect(localStorage.getItem('teamsRevealed')).toBe('false');
+    expect(document.querySelector('#teams')).toBeNull();
+    expect(mockedNavigate).not.toHaveBeenCalled();
+  });
+
+  it('a click on a team card does not advance while the buttons are visible', async () => {
+    localStorage.setItem('team1', JSON.stringify(['Anna', 'Ben']));
+    localStorage.setItem('team2', JSON.stringify(['Carla', 'Dora']));
+    localStorage.setItem('teamsRevealed', 'true');
+    const user = userEvent.setup();
+    renderHomeScreen();
+    await waitFor(() => expect(document.querySelector('#teams')).not.toBeNull());
+    await user.click(document.querySelector('#team1 ul')!);
+    expect(mockedNavigate).not.toHaveBeenCalled();
   });
 
   it('refuses a player who is already in the draw', async () => {

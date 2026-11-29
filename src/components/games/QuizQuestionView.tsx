@@ -50,9 +50,15 @@ export default function QuizQuestionView({
       ? shownQuestionImage
       : undefined;
   // `questionImageFullscreen` asks for the question image to open in the overlay
-  // as soon as the question appears — question phase only, never on reveal.
-  const autoOpen = !!q.questionImageFullscreen && !!q.questionImage && !showAnswer;
-  useRegisterFullscreenMedia(fullscreenSrc ? { type: 'image', src: fullscreenSrc, autoOpen } : null);
+  // as soon as the question appears — question phase only. The answer image
+  // never opens the overlay by itself: with one, the reveal keeps an overlay
+  // that is still open (`advanceInOverlay`) and it then shows the answer image;
+  // `backInOverlay` on the answer image is the same step for "Zurück".
+  const overlayFlow = !!q.questionImageFullscreen && !!q.questionImage;
+  const autoOpen = overlayFlow && !showAnswer;
+  const advanceInOverlay = autoOpen && !!q.answerImage;
+  const backInOverlay = overlayFlow && showAnswer && !!q.answerImage;
+  useRegisterFullscreenMedia(fullscreenSrc ? { type: 'image', src: fullscreenSrc, autoOpen, advanceInOverlay, backInOverlay } : null);
 
   const isEmojiOnly = useMemo(() => {
     const stripped = q.question.replace(/[\s\uFE0F]/g, '');

@@ -5,7 +5,7 @@ import type { GamemasterAnswerData } from '@/types/game';
 import { useQuestionOrder, type QuestionOrderHandle } from '@/hooks/useQuestionOrder';
 import { useLiveQuestionIndex } from '@/hooks/useLiveQuestionIndex';
 import { useQuizAutoScroll } from '@/hooks/useQuizAutoScroll';
-import { scrollToCardBottom } from '@/utils/scrollToCardAnchor';
+import { useRevealScrollToBottom } from '@/hooks/useRevealScrollToBottom';
 import { useFullscreen } from '@/context/FullscreenContext';
 import RetryImage from '@/components/common/RetryImage';
 import CompassRose from '@/components/common/CompassRose';
@@ -188,9 +188,7 @@ function CityCompassInner({
 
   useQuizAutoScroll(qKey, 'top', 'instant', !showAnswer);
 
-  useEffect(() => {
-    if (showAnswer) scrollToCardBottom();
-  }, [showAnswer]);
+  useRevealScrollToBottom(showAnswer);
 
   if (!q) return null;
 

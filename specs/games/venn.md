@@ -43,6 +43,7 @@ export interface VennQuestion extends GmInfoField {
 - Show component: `src/components/games/Venn.tsx`, wrapped in `BaseGameWrapper`
 - Diagram: `src/components/common/VennDiagram.tsx`, a pure inline SVG; geometry in `src/utils/vennLayout.ts`. Both live outside `games/` so the admin preview and the theme showcase reuse them without pulling in `BaseGameWrapper`
 - Prompt on screen: "Welcher Begriff passt in alle Kategorien?" (fixed)
+- Scroll: before the reveal `useQuizAutoScroll` holds the card top below the header; on the reveal `useRevealScrollToBottom` brings the bottom of the card into view and follows it while the answer image loads
 - Rules: Archetype B (or its preset `simultaneous-race`) with a task line that names the hint — see `specs/rules-standard.md`
 - Authoring: the first two sets must already have one clear answer for an attentive team; the third only narrows it. Every set must really contain the answer (a hint like "Britische Komikertruppe" for "Python" does not — the troupe is called Monty Python)
 

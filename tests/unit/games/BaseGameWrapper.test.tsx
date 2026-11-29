@@ -76,11 +76,13 @@ function renderWrapper(opts: RenderOptions = {}) {
 
 // Probe rendered inside the game phase: registers the given media (drives the
 // GM toggle) and exposes a button that opens a specific clicked media.
-function FullscreenProbe({ media, clickMedia, onNav, setNavHandler }: {
+function FullscreenProbe({ media, clickMedia, onNav, setNavHandler, onBack, setBackNavHandler }: {
   media: FullscreenMedia | null;
   clickMedia?: FullscreenMedia;
   onNav?: () => void;
   setNavHandler?: (fn: (() => void) | null) => void;
+  onBack?: () => boolean;
+  setBackNavHandler?: (fn: (() => boolean) | null) => void;
 }) {
   const { open } = useFullscreen();
   useRegisterFullscreenMedia(media);
@@ -89,10 +91,15 @@ function FullscreenProbe({ media, clickMedia, onNav, setNavHandler }: {
     setNavHandler(onNav);
     return () => setNavHandler(null);
   }, [onNav, setNavHandler]);
+  useEffect(() => {
+    if (!onBack || !setBackNavHandler) return;
+    setBackNavHandler(onBack);
+    return () => setBackNavHandler(null);
+  }, [onBack, setBackNavHandler]);
   return <button onClick={() => open(clickMedia)}>show-click</button>;
 }
 
-function renderFullscreenWrapper(media: FullscreenMedia | null, clickMedia?: FullscreenMedia, onNav?: () => void) {
+function renderFullscreenWrapper(media: FullscreenMedia | null, clickMedia?: FullscreenMedia, onNav?: () => void, onBack?: () => boolean) {
   render(
     <MemoryRouter>
       <GameProvider>
@@ -106,7 +113,16 @@ function renderFullscreenWrapper(media: FullscreenMedia | null, clickMedia?: Ful
             onAwardPoints={vi.fn()}
             onNextGame={vi.fn()}
           >
-            {({ setNavHandler }) => <FullscreenProbe media={media} clickMedia={clickMedia} onNav={onNav} setNavHandler={setNavHandler} />}
+            {({ setNavHandler, setBackNavHandler }) => (
+              <FullscreenProbe
+                media={media}
+                clickMedia={clickMedia}
+                onNav={onNav}
+                setNavHandler={setNavHandler}
+                onBack={onBack}
+                setBackNavHandler={setBackNavHandler}
+              />
+            )}
           </BaseGameWrapper>
         </MusicProvider>
       </GameProvider>
@@ -389,6 +405,94 @@ describe('BaseGameWrapper (shared game shell)', () => {
       await sendGmCommand('nav-forward-long');
       await waitFor(() => expect(document.querySelector('.lightbox-image')).toBeNull());
       expect(onNav).not.toHaveBeenCalled();
+    });
+
+    it('advanceInOverlay media: nav-forward proceeds with the overlay open, but only once per media', async () => {
+      const onNav = vi.fn();
+      renderFullscreenWrapper({ type: 'image', src: '/images/q.jpg', autoOpen: true, advanceInOverlay: true }, undefined, onNav);
+      await gotoGamePhase();
+      await waitFor(() => expect(document.querySelector('.lightbox-image')).not.toBeNull());
+
+      await sendGmCommand('nav-forward');
+      expect(onNav).toHaveBeenCalledTimes(1);
+      expect(document.querySelector('.lightbox-image')).not.toBeNull();
+
+      // The probe keeps registering the same media: the next one closes instead
+      // of proceeding a second time behind the overlay.
+      await sendGmCommand('nav-forward');
+      await waitFor(() => expect(document.querySelector('.lightbox-image')).toBeNull());
+      expect(onNav).toHaveBeenCalledTimes(1);
+
+      await sendGmCommand('nav-forward');
+      expect(onNav).toHaveBeenCalledTimes(2);
+    });
+
+    it('advanceInOverlay media: a hand-closed overlay stays closed when proceeding', async () => {
+      const onNav = vi.fn();
+      renderFullscreenWrapper({ type: 'image', src: '/images/q.jpg', autoOpen: true, advanceInOverlay: true }, undefined, onNav);
+      await gotoGamePhase();
+      await waitFor(() => expect(document.querySelector('.lightbox-image')).not.toBeNull());
+
+      await sendGmCommand('toggle-fullscreen');
+      await waitFor(() => expect(document.querySelector('.lightbox-image')).toBeNull());
+
+      await sendGmCommand('nav-forward');
+      expect(onNav).toHaveBeenCalledTimes(1);
+      expect(document.querySelector('.lightbox-image')).toBeNull();
+    });
+
+    it('backInOverlay media: nav-back opens the overlay first, then goes back with it open, but only once per media', async () => {
+      const onBack = vi.fn(() => true);
+      renderFullscreenWrapper({ type: 'image', src: '/images/a.jpg', backInOverlay: true }, undefined, undefined, onBack);
+      await gotoGamePhase();
+      expect(document.querySelector('.lightbox-image')).toBeNull();
+
+      // Reverse of the "Weiter" that closed the overlay.
+      await sendGmCommand('nav-back');
+      await waitFor(() => expect(document.querySelector('img.lightbox-image')?.getAttribute('src')).toBe('/images/a.jpg'));
+      expect(onBack).not.toHaveBeenCalled();
+
+      // Reverse of the in-overlay "Weiter".
+      await sendGmCommand('nav-back');
+      expect(onBack).toHaveBeenCalledTimes(1);
+      expect(document.querySelector('.lightbox-image')).not.toBeNull();
+
+      // The probe keeps registering the same media: close and go back.
+      await sendGmCommand('nav-back');
+      await waitFor(() => expect(document.querySelector('.lightbox-image')).toBeNull());
+      expect(onBack).toHaveBeenCalledTimes(2);
+    });
+
+    it('autoOpen media: nav-back on the open overlay closes it and goes back; a hand-closed one is not re-opened', async () => {
+      const onBack = vi.fn(() => true);
+      renderFullscreenWrapper({ type: 'image', src: '/images/q.jpg', autoOpen: true }, undefined, undefined, onBack);
+      await gotoGamePhase();
+      await waitFor(() => expect(document.querySelector('.lightbox-image')).not.toBeNull());
+
+      await sendGmCommand('toggle-fullscreen');
+      await waitFor(() => expect(document.querySelector('.lightbox-image')).toBeNull());
+
+      await sendGmCommand('nav-back');
+      expect(onBack).toHaveBeenCalledTimes(1);
+      expect(document.querySelector('.lightbox-image')).toBeNull();
+    });
+
+    it('autoOpen media closed by "Weiter": nav-back opens it again before going back', async () => {
+      const onBack = vi.fn(() => true);
+      renderFullscreenWrapper({ type: 'image', src: '/images/q.jpg', autoOpen: true }, undefined, vi.fn(), onBack);
+      await gotoGamePhase();
+      await waitFor(() => expect(document.querySelector('.lightbox-image')).not.toBeNull());
+
+      await sendGmCommand('nav-forward');
+      await waitFor(() => expect(document.querySelector('.lightbox-image')).toBeNull());
+
+      await sendGmCommand('nav-back');
+      await waitFor(() => expect(document.querySelector('.lightbox-image')).not.toBeNull());
+      expect(onBack).not.toHaveBeenCalled();
+
+      await sendGmCommand('nav-back');
+      await waitFor(() => expect(document.querySelector('.lightbox-image')).toBeNull());
+      expect(onBack).toHaveBeenCalledTimes(1);
     });
 
     it('a GM-toggled overlay still closes and proceeds in one nav-forward', async () => {

@@ -34,6 +34,7 @@ import {
   type AdditionCheck,
 } from '@/utils/playerNames';
 import { useRosterDisplayNames } from '@/hooks/useRosterDisplayNames';
+import { areShowControlsHidden } from '@/hooks/useShowControlsHidden';
 import { fitRosterLayout, maxRosterColumns } from '@/utils/rosterFit';
 
 /** Up to this many players the pre-reveal name grid uses larger chips. */
@@ -604,7 +605,14 @@ export default function HomeScreen() {
   const canAdvance = !teamsEnabled || teamsVisible;
 
   useEffect(() => {
-    if (!canAdvance) return;
+    // The next step: the rules — or, before the reveal, the reveal itself, but
+    // only while the gamemaster has hidden the show's buttons. "Teams zuweisen"
+    // is gone then, and a click on the show would otherwise do nothing.
+    // See specs/gamemaster-hide-show-controls.md.
+    const advance = () => {
+      if (canAdvance) navigate('/rules');
+      else if (areShowControlsHidden()) revealDraw();
+    };
     // Snapshot whether a field was being edited at pointer-DOWN — captured before
     // the pointerdown's default action blurs that field. The subsequent `click`
     // (which fires after the blur, when `editingRef` is already false) is then
@@ -615,11 +623,12 @@ export default function HomeScreen() {
     const handleKeydown = (e: KeyboardEvent) => {
       if (editingRef.current) return; // typing in a field — don't advance
       if (e.key !== 'ArrowRight' && e.key !== 'ArrowDown' && e.key !== ' ') return;
-      navigate('/rules');
+      if (e.repeat) return; // a held key must not reveal the teams and skip past them
+      advance();
     };
     const handleClick = () => {
       if (editingRef.current || editingAtPointerDown) return; // this click just ended an edit
-      navigate('/rules');
+      advance();
     };
     window.addEventListener('pointerdown', onPointerDown, true);
     window.addEventListener('keydown', handleKeydown);
@@ -629,7 +638,7 @@ export default function HomeScreen() {
       window.removeEventListener('keydown', handleKeydown);
       window.removeEventListener('click', handleClick);
     };
-  }, [canAdvance, navigate]);
+  }, [canAdvance, navigate, revealDraw]);
 
   // The roster is edited inline in BOTH modes — manual assignment AND after a
   // random shuffle: each member is a text input (click to edit, clear the text to
@@ -639,7 +648,9 @@ export default function HomeScreen() {
   // hidden — players come from the draw and the GM's add field. The card stops click
   // propagation so editing the roster (or renaming a team) never triggers the
   // window "click to advance" listener — advancing happens via empty-space
-  // clicks, the arrow/space keys, or the gamemaster forward control.
+  // clicks, the arrow/space keys, or the gamemaster forward control. While the
+  // gamemaster has hidden the show's buttons nothing on a card is editable, so
+  // the card lets the click through and it advances like any other.
   // Member columns per card, MEASURED: one column of names while the card fits
   // the screen without scrolling, more only when it does not; a multi-column
   // card keeps the 1-column font unless a name does not fit its cell. Refit
@@ -673,7 +684,13 @@ export default function HomeScreen() {
     // In manual mode one trailing blank "ghost" slot adds a player.
     const slots: (RosterPlayer | null)[] = !teamRandomizationEnabled ? [...members, null] : members;
     return (
-    <div className="team" id={`${key}`} data-team={key} key={key} onClick={e => e.stopPropagation()}>
+    <div
+      className="team"
+      id={`${key}`}
+      data-team={key}
+      key={key}
+      onClick={e => { if (!areShowControlsHidden()) e.stopPropagation(); }}
+    >
       {editingTeam === key ? (
         <>
           <input

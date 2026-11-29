@@ -6,23 +6,33 @@ import { useCoverUrl } from '@/context/AudioCoverMetaContext';
 interface LightboxProps {
   src: string | null;
   onClose: () => void;
+  /** ArrowRight and a click on the overlay call this instead of `onClose`
+   *  (the show's "Weiter" for an auto-opened overlay). Defaults to `onClose`. */
+  onAdvance?: () => void;
+  /** ArrowLeft calls this instead of `onClose` (the show's "Zurück" for an
+   *  auto-opened overlay). Defaults to `onClose`. */
+  onBack?: () => void;
 }
 
-export function Lightbox({ src, onClose }: LightboxProps) {
+export function Lightbox({ src, onClose, onAdvance, onBack }: LightboxProps) {
   const coverUrl = useCoverUrl();
+  const advance = onAdvance ?? onClose;
+  const back = onBack ?? onClose;
   useEffect(() => {
     if (!src) return;
     const handler = (e: KeyboardEvent) => {
       if (e.key === 'ArrowRight' || e.key === 'ArrowLeft' || e.key === 'Escape') {
         e.preventDefault();
         e.stopImmediatePropagation();
-        onClose();
+        if (e.key === 'ArrowRight') advance();
+        else if (e.key === 'ArrowLeft') back();
+        else onClose();
       }
     };
     // useCapture=true so this fires before the navigation listener
     document.addEventListener('keydown', handler, true);
     return () => document.removeEventListener('keydown', handler, true);
-  }, [src, onClose]);
+  }, [src, onClose, advance, back]);
 
   if (!src) return null;
   return createPortal(
@@ -31,7 +41,7 @@ export function Lightbox({ src, onClose }: LightboxProps) {
       className="lightbox-overlay"
       onClick={e => {
         e.stopPropagation();
-        onClose();
+        advance();
       }}
     >
       <div className="lightbox-frame">

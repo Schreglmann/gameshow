@@ -110,7 +110,7 @@ The note is not secret: the show receives it with the game config, it only does 
   }
   ```
 
-- **Question Image in Fullscreen**: Open the question image in the fullscreen overlay as soon as the question appears ("Frage-Bild im Vollbild zeigen" in the admin). The first "Weiter" only closes the overlay; the next one reveals the answer
+- **Question Image in Fullscreen**: Open the question image in the fullscreen overlay as soon as the question appears ("Frage-Bild im Vollbild zeigen" in the admin). Without an answer image, the first "Weiter" only closes the overlay and the next one reveals the answer. With an answer image, the first "Weiter" shows the answer image in the overlay, the next one closes the overlay and the one after that goes to the next question. "Zurück" takes the same steps in reverse order. An overlay the host closed by hand stays closed, also for the answer image
   ```json
   {
     "question": "Welches Land ist das?",

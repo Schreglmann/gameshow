@@ -474,11 +474,11 @@ describe('SimpleQuiz', () => {
       expect(lightboxImg()).toBeNull();
     });
 
-    it('first Weiter only closes the overlay, the next reveals; back to the question re-opens it', async () => {
+    it('without an answer image: first Weiter only closes the overlay, the next reveals; Zurück takes the same steps back', async () => {
       const user = userEvent.setup();
       renderQuiz(makeConfig({
         questions: [
-          { question: 'Q', answer: 'A', questionImage: '/images/question.jpg', answerImage: '/images/answer.jpg', replaceImage: true, questionImageFullscreen: true },
+          { question: 'Q', answer: 'A', questionImage: '/images/question.jpg', questionImageFullscreen: true },
           { question: 'Q2', answer: 'A2' },
         ],
       }));
@@ -491,16 +491,179 @@ describe('SimpleQuiz', () => {
       await waitFor(() => expect(lightboxImg()).toBeNull());
       expect(document.querySelector('.quiz-answer')).not.toBeInTheDocument();
 
-      // Second Weiter: answer revealed, overlay stays closed (also with replaceImage).
+      // Second Weiter: answer revealed, overlay stays closed.
       await clickNav(user);
       await waitFor(() => expect(document.querySelector('.quiz-answer')).toBeInTheDocument());
       expect(lightboxImg()).toBeNull();
 
-      // Back to the question phase: the overlay opens again.
-      act(() => {
+      // Zurück: the question on the card first, like on the way forward ...
+      const pressArrowLeft = () => act(() => {
         document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowLeft', bubbles: true }));
       });
+      pressArrowLeft();
+      await waitFor(() => expect(document.querySelector('.quiz-answer')).not.toBeInTheDocument());
+      await act(async () => { await new Promise(r => setTimeout(r, 50)); });
+      expect(lightboxImg()).toBeNull();
+
+      // ... then the question image in the overlay.
+      pressArrowLeft();
       await waitFor(() => expect(lightboxImg()?.src).toContain('/images/question.jpg'));
+      expect(screen.getByText('Q')).toBeInTheDocument();
+    });
+
+    describe.each([
+      ['separate answer image', false],
+      ['replaceImage', true],
+    ])('with an answer image (%s)', (_label, replaceImage) => {
+      const questions = [
+        { question: 'Q', answer: 'A', questionImage: '/images/question.jpg', answerImage: '/images/answer.jpg', questionImageFullscreen: true, ...(replaceImage ? { replaceImage: true } : {}) },
+        { question: 'Q2', answer: 'A2' },
+      ];
+      const pressArrowRight = () => act(() => {
+        document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true }));
+      });
+
+      it('Weiter shows the answer image in the overlay, the next closes it, the next goes on', async () => {
+        const user = userEvent.setup();
+        renderQuiz(makeConfig({ questions }));
+        await waitFor(() => expect(screen.getByText('Test Quiz')).toBeInTheDocument());
+        await advanceToGame(user);
+        await waitFor(() => expect(lightboxImg()?.src).toContain('/images/question.jpg'));
+
+        // First Weiter: the answer is revealed and the overlay swaps to the answer image.
+        await clickNav(user);
+        await waitFor(() => expect(lightboxImg()?.src).toContain('/images/answer.jpg'));
+        expect(document.querySelector('.quiz-answer') ?? document.querySelector('.quiz-image[src*="answer.jpg"]')).toBeInTheDocument();
+
+        // Second Weiter: only the overlay closes, the question stays.
+        await clickNav(user);
+        await waitFor(() => expect(lightboxImg()).toBeNull());
+        expect(screen.getByText('Q')).toBeInTheDocument();
+
+        // Third Weiter: next question.
+        await clickNav(user);
+        await waitFor(() => expect(screen.getByText('Q2')).toBeInTheDocument());
+        expect(lightboxImg()).toBeNull();
+      });
+
+      it('ArrowRight and a click on the overlay take the same steps', async () => {
+        const user = userEvent.setup();
+        renderQuiz(makeConfig({ questions }));
+        await waitFor(() => expect(screen.getByText('Test Quiz')).toBeInTheDocument());
+        await advanceToGame(user);
+        await waitFor(() => expect(lightboxImg()?.src).toContain('/images/question.jpg'));
+
+        pressArrowRight();
+        await waitFor(() => expect(lightboxImg()?.src).toContain('/images/answer.jpg'));
+
+        await user.click(document.getElementById('imageLightbox')!);
+        await waitFor(() => expect(lightboxImg()).toBeNull());
+        expect(screen.getByText('Q')).toBeInTheDocument();
+
+        pressArrowRight();
+        await waitFor(() => expect(screen.getByText('Q2')).toBeInTheDocument());
+      });
+
+      it('does not open the answer image in fullscreen once the host closed the overlay', async () => {
+        const user = userEvent.setup();
+        renderQuiz(makeConfig({ questions }));
+        await waitFor(() => expect(screen.getByText('Test Quiz')).toBeInTheDocument());
+        await advanceToGame(user);
+        await waitFor(() => expect(lightboxImg()).not.toBeNull());
+
+        act(() => {
+          document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+        });
+        await waitFor(() => expect(lightboxImg()).toBeNull());
+
+        // Weiter reveals on the card; the overlay stays closed.
+        await clickNav(user);
+        await waitFor(() => expect(document.querySelector('.quiz-image[src*="answer.jpg"]')).toBeInTheDocument());
+        await act(async () => { await new Promise(r => setTimeout(r, 50)); });
+        expect(lightboxImg()).toBeNull();
+
+        // And the next Weiter goes straight to the next question.
+        await clickNav(user);
+        await waitFor(() => expect(screen.getByText('Q2')).toBeInTheDocument());
+      });
+
+      it('Zurück takes the same steps back: answer, answer image, question image, previous answer', async () => {
+        const user = userEvent.setup();
+        const extra = replaceImage ? { replaceImage: true } : {};
+        renderQuiz(makeConfig({
+          questions: [
+            { question: 'Example Q', answer: 'Example A' },
+            { question: 'Q1', answer: 'A1', questionImage: '/images/q1.jpg', answerImage: '/images/a1.jpg', questionImageFullscreen: true, ...extra },
+            { question: 'Q2', answer: 'A2', questionImage: '/images/q2.jpg', answerImage: '/images/a2.jpg', questionImageFullscreen: true, ...extra },
+          ],
+        }));
+        await waitFor(() => expect(screen.getByText('Test Quiz')).toBeInTheDocument());
+        await advanceToGame(user);
+        await waitFor(() => expect(screen.getByText('Example Q')).toBeInTheDocument());
+        const pressArrowLeft = () => act(() => {
+          document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowLeft', bubbles: true }));
+        });
+        const cardShowsAnswer = (file: string) => document.querySelector(`.quiz-image[src*="${file}"]`);
+
+        // Forward to the second question's image.
+        pressArrowRight(); // example answer
+        pressArrowRight(); // Q1 image
+        await waitFor(() => expect(lightboxImg()?.src).toContain('/images/q1.jpg'));
+        pressArrowRight(); // A1 image
+        await waitFor(() => expect(lightboxImg()?.src).toContain('/images/a1.jpg'));
+        pressArrowRight(); // overlay closed
+        await waitFor(() => expect(lightboxImg()).toBeNull());
+        pressArrowRight(); // Q2 image
+        await waitFor(() => expect(lightboxImg()?.src).toContain('/images/q2.jpg'));
+
+        // Zurück: Q1's answer on the card, no overlay.
+        pressArrowLeft();
+        await waitFor(() => expect(cardShowsAnswer('a1.jpg')).toBeInTheDocument());
+        await act(async () => { await new Promise(r => setTimeout(r, 50)); });
+        expect(lightboxImg()).toBeNull();
+
+        // Zurück: Q1's answer image in the overlay.
+        pressArrowLeft();
+        await waitFor(() => expect(lightboxImg()?.src).toContain('/images/a1.jpg'));
+        expect(cardShowsAnswer('a1.jpg')).toBeInTheDocument();
+
+        // Zurück: Q1's question image in the overlay, the answer is hidden again.
+        pressArrowLeft();
+        await waitFor(() => expect(lightboxImg()?.src).toContain('/images/q1.jpg'));
+        expect(cardShowsAnswer('a1.jpg')).not.toBeInTheDocument();
+
+        // Zurück: the answer of the question before.
+        pressArrowLeft();
+        await waitFor(() => expect(screen.getByText('Example A')).toBeInTheDocument());
+        expect(lightboxImg()).toBeNull();
+
+        // And forward again opens Q1's image.
+        pressArrowRight();
+        await waitFor(() => expect(lightboxImg()?.src).toContain('/images/q1.jpg'));
+      });
+
+      it('Zurück does not open the overlay again once the host closed it', async () => {
+        const user = userEvent.setup();
+        renderQuiz(makeConfig({ questions }));
+        await waitFor(() => expect(screen.getByText('Test Quiz')).toBeInTheDocument());
+        await advanceToGame(user);
+        await waitFor(() => expect(lightboxImg()).not.toBeNull());
+
+        act(() => {
+          document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+        });
+        await waitFor(() => expect(lightboxImg()).toBeNull());
+        await clickNav(user); // reveal on the card
+        await waitFor(() => expect(document.querySelector('.quiz-image[src*="answer.jpg"]')).toBeInTheDocument());
+
+        // Zurück goes straight back to the question on the card.
+        act(() => {
+          document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowLeft', bubbles: true }));
+        });
+        await waitFor(() => expect(document.querySelector('.quiz-image[src*="question.jpg"]')).toBeInTheDocument());
+        await act(async () => { await new Promise(r => setTimeout(r, 50)); });
+        expect(lightboxImg()).toBeNull();
+      });
     });
 
     it('stays closed for the question once the host closes it', async () => {

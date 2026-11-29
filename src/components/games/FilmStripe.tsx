@@ -6,7 +6,7 @@ import { useQuestionOrder, type QuestionOrderHandle } from '@/hooks/useQuestionO
 import { useLiveQuestionIndex } from '@/hooks/useLiveQuestionIndex';
 import { useQuizAutoScroll } from '@/hooks/useQuizAutoScroll';
 import { useArrowRightLongPress } from '@/hooks/useArrowRightLongPress';
-import { scrollToCardBottom } from '@/utils/scrollToCardAnchor';
+import { useRevealScrollToBottom } from '@/hooks/useRevealScrollToBottom';
 import { useFullscreen, useRegisterFullscreenMedia } from '@/context/FullscreenContext';
 import RetryImage from '@/components/common/RetryImage';
 import FilmStripeBar from '@/components/common/FilmStripeBar';
@@ -204,9 +204,7 @@ function FilmStripeInner({
 
   useQuizAutoScroll(qKey, 'top', 'instant', !showAnswer);
 
-  useEffect(() => {
-    if (showAnswer) scrollToCardBottom();
-  }, [showAnswer]);
+  useRevealScrollToBottom(showAnswer);
 
   if (!q) return null;
 

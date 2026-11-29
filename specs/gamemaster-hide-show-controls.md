@@ -41,6 +41,15 @@ swap, …) are clutter on the projector. A GM toolbar toggle hides all of them o
   - **Still usable**: the inactive-show "übernehmen" button (the only control without a GM
     equivalent), lightbox clicks on images, and keyboard / click navigation on the show page itself
     (useful as a backup if the GM device fails; once its socket drops, the buttons come back too).
+- [ ] **Start screen (`HomeScreen`)**: while hidden, a click anywhere on the show (or ArrowRight /
+  ArrowDown / Space) always takes the next step, because nothing on the screen is clickable any more:
+  - Before the reveal of a random draw the next step is the reveal itself — the same as the hidden
+    "Teams zuweisen" button. Nothing happens while nobody is in the draw. A held key (`repeat`) is
+    ignored, so one long press cannot reveal and skip to the rules.
+  - After the reveal (and in manual mode) a click on a team card advances to the rules too. With the
+    buttons visible the cards keep stopping the click, since a click there edits a name.
+  - `HomeScreen` reads the state at event time with `areShowControlsHidden()` (the `<html>` class), so
+    it holds no copy of it.
 - [ ] New buttons added to the show later are hidden automatically (the rule targets `button`, not a
   list of classes). A button that is a display for the audience opts out with `data-show-display`.
 - [ ] Not applied on `/show/theme-showcase`, so the showcase keeps rendering every button.
@@ -62,7 +71,8 @@ swap, …) are clutter on the projector. A GM toolbar toggle hides all of them o
   in `gamemaster.css`.
 - Show: `useShowControlsHidden()` (mounted once in `AppContent`, `src/entries/frontend.tsx`) subscribes
   to the channel and to `gm-presence` (via `useGmConnected()`) and sets the `<html>` class while both
-  say so. All hiding is CSS; no game component branches on it.
+  say so. All hiding is CSS; no game component branches on it. The one exception is the `HomeScreen`
+  click / key navigation (see the acceptance criteria), which asks `areShowControlsHidden()`.
 
 ## Out of scope
 - Hiding non-interactive show content (scores, questions, timers, the connection dot).

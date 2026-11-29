@@ -331,23 +331,55 @@ export default function BaseGameWrapper({
   // `questionImageFullscreen`). `autoOpenKeyRef` holds the src already opened
   // for this question, so a host who closes the overlay keeps it closed;
   // `autoOpenedOverlayRef` marks the open overlay as auto-opened, which makes
-  // the next "Weiter" only close it. `fullscreenOpenRef` mirrors the state for
-  // the nav callbacks. See specs/gamemaster-fullscreen.md.
+  // the next "Weiter" only close it — or, for `advanceInOverlay` media, proceed
+  // with the overlay still open. "Zurück" mirrors every one of those steps (see
+  // `handleBackNav`). `fullscreenOpenRef` / `fullscreenMediaRef` mirror the
+  // state for the nav callbacks; `overlayStepFromRef` is the media the last
+  // in-overlay step started from; `overlayDismissedRef` says the host closed
+  // the overlay by hand for this question, so no step opens it again;
+  // `skipAutoOpenRef` keeps a question reached by going back from its answer
+  // on the card. See specs/gamemaster-fullscreen.md.
   const autoOpenKeyRef = useRef<string | null>(null);
   const autoOpenedOverlayRef = useRef(false);
   const fullscreenOpenRef = useRef(false);
   fullscreenOpenRef.current = fullscreenOpen;
+  const fullscreenMediaRef = useRef(fullscreenMedia);
+  fullscreenMediaRef.current = fullscreenMedia;
+  const overlayStepFromRef = useRef<FullscreenMedia | null>(null);
+  const overlayDismissedRef = useRef(false);
+  const skipAutoOpenRef = useRef(false);
   const closeOverlay = useCallback(() => {
     setFullscreenOpen(false);
     setFullscreenOverride(null);
     autoOpenedOverlayRef.current = false;
   }, []);
-  /** True (and closes the overlay) when a "Weiter" should only close an auto-opened overlay. */
-  const consumeAutoOpenedOverlay = useCallback((): boolean => {
+  /** The host closes the overlay by hand (Escape, GM toggle): an auto-opened one stays closed for this question. */
+  const dismissOverlay = useCallback(() => {
+    if (fullscreenOpenRef.current && autoOpenedOverlayRef.current) overlayDismissedRef.current = true;
+    closeOverlay();
+  }, [closeOverlay]);
+  /**
+   * A "Weiter" while an auto-opened overlay is open. Returns true when the
+   * overlay took it: `advanceInOverlay` media proceeds and keeps the overlay
+   * open (it then shows what the game registers next, e.g. the answer image),
+   * any other media only closes it. A game that registers the same media again
+   * after such a step gets a close, never a second step behind the overlay.
+   */
+  const advanceAutoOpenedOverlay = useCallback((): boolean => {
     if (!fullscreenOpenRef.current || !autoOpenedOverlayRef.current) return false;
+    const media = fullscreenMediaRef.current;
+    if (
+      phase === 'game' && navHandler
+      && media?.type === 'image' && media.advanceInOverlay
+      && overlayStepFromRef.current !== media
+    ) {
+      overlayStepFromRef.current = media;
+      navHandler();
+      return true;
+    }
     closeOverlay();
     return true;
-  }, [closeOverlay]);
+  }, [phase, navHandler, closeOverlay]);
 
   const { state: gameState, dispatch: gameDispatch } = useGameContext();
 
@@ -411,9 +443,10 @@ export default function BaseGameWrapper({
   const handleNav = useCallback(() => {
     // Proceeding (reveal answer / next question / phase change) supersedes a
     // fullscreen overlay — close it so the host never advances behind it.
-    // An auto-opened overlay hides the question text, so then the first
-    // "Weiter" only closes it and the next one proceeds.
-    if (consumeAutoOpenedOverlay()) return;
+    // An auto-opened overlay takes the "Weiter" itself: it closes (the next
+    // one proceeds) or proceeds while staying open.
+    skipAutoOpenRef.current = false;
+    if (advanceAutoOpenedOverlay()) return;
     closeOverlay();
     if (phase === 'landing') {
       // Starting a self-scored game from its title screen clears its per-question tally:
@@ -434,7 +467,13 @@ export default function BaseGameWrapper({
     } else if (phase === 'game') {
       navHandler?.();
     }
-  }, [phase, navHandler, autoScored, currentIndex, gameDispatch, consumeAutoOpenedOverlay, closeOverlay]);
+  }, [phase, navHandler, autoScored, currentIndex, gameDispatch, advanceAutoOpenedOverlay, closeOverlay]);
+
+  // ArrowRight / a click on the open image overlay on the show: a "Weiter" for
+  // an auto-opened overlay, a plain close for one opened by a click or the GM.
+  const advanceOverlay = useCallback(() => {
+    if (!advanceAutoOpenedOverlay()) closeOverlay();
+  }, [advanceAutoOpenedOverlay, closeOverlay]);
 
   // Jump back to where the show was before the reload. The game component
   // mounts with the phase change and reads the armed token for its question.
@@ -450,9 +489,38 @@ export default function BaseGameWrapper({
   }, [phase, currentIndex, onRulesShow, onNextShow]);
 
   const handleBackNav = useCallback(() => {
+    // "Zurück" takes the steps of an auto-opened overlay in reverse order, so
+    // the way back passes the same screens as the way forward.
+    if (phase === 'game') {
+      const media = fullscreenMediaRef.current;
+      const image = media?.type === 'image' ? media : null;
+      if (fullscreenOpenRef.current && autoOpenedOverlayRef.current) {
+        // Reverse of an in-overlay "Weiter": go back with the overlay still
+        // open; it then shows the media the game registers (the question image).
+        if (image?.backInOverlay && backNavHandler && overlayStepFromRef.current !== media) {
+          overlayStepFromRef.current = media;
+          if (backNavHandler()) return;
+          // The game had nothing to go back to: leave the game phase.
+          closeOverlay();
+          setPhase(rules.length > 0 ? 'rules' : 'landing');
+          return;
+        }
+      } else if (!fullscreenOpenRef.current && image && (image.autoOpen || image.backInOverlay) && !overlayDismissedRef.current) {
+        // Reverse of the "Weiter" that only closed the overlay: open it again.
+        setFullscreenOverride(null);
+        setFullscreenOpen(true);
+        autoOpenedOverlayRef.current = true;
+        if (image.autoOpen) autoOpenKeyRef.current = image.src;
+        return;
+      }
+    }
     closeOverlay();
     if (phase === 'game') {
       const handled = backNavHandler?.() ?? false;
+      // Going back from an answer lands on the question's card, not in its
+      // overlay — the forward step from there ("Weiter" closed the overlay)
+      // is undone by the next "Zurück".
+      skipAutoOpenRef.current = handled;
       if (!handled) {
         if (rules.length > 0) {
           setPhase('rules');
@@ -469,6 +537,13 @@ export default function BaseGameWrapper({
       onPrevGame?.();
     }
   }, [phase, backNavHandler, rules.length, onPrevGame, closeOverlay]);
+
+  // ArrowLeft on the open image overlay on the show: a "Zurück" for an
+  // auto-opened overlay, a plain close for one opened by a click or the GM.
+  const backOverlay = useCallback(() => {
+    if (fullscreenOpenRef.current && autoOpenedOverlayRef.current) handleBackNav();
+    else closeOverlay();
+  }, [handleBackNav, closeOverlay]);
 
   useKeyboardNavigation({
     onNext: handleNav,
@@ -777,6 +852,9 @@ export default function BaseGameWrapper({
       // A new question may auto-open its media again (the effect below runs
       // in this same flush, so a re-open never flickers).
       autoOpenKeyRef.current = null;
+      overlayDismissedRef.current = false;
+      overlayStepFromRef.current = null;
+      skipAutoOpenRef.current = false;
       // The previous question's audio is no longer relevant — discard any
       // pending resume state so we don't try to replay a stale element.
       pausedMediaRef.current = [];
@@ -837,15 +915,22 @@ export default function BaseGameWrapper({
 
   // Auto-open media registered with `autoOpen`, once per question. Declared
   // after the per-question reset and the media-left effect so it runs after
-  // their close in the same flush. Media without `autoOpen` (e.g. the answer
-  // after a reveal) clears the key, so going back to the question re-opens it.
+  // their close in the same flush. The key lives while the question keeps
+  // media on screen, so going back from the answer does not re-open it by
+  // itself — "Zurück" opens it as its own step (`handleBackNav`).
   useEffect(() => {
-    if (fullscreenMedia?.type !== 'image' || !fullscreenMedia.autoOpen) {
+    if (!fullscreenMedia) {
       autoOpenKeyRef.current = null;
       return;
     }
+    if (fullscreenMedia.type !== 'image' || !fullscreenMedia.autoOpen) return;
     if (autoOpenKeyRef.current === fullscreenMedia.src) return;
     autoOpenKeyRef.current = fullscreenMedia.src;
+    // Reached by going back from the answer with the overlay closed: stay on the card.
+    if (skipAutoOpenRef.current && !fullscreenOpenRef.current) {
+      skipAutoOpenRef.current = false;
+      return;
+    }
     setFullscreenOverride(null);
     setFullscreenOpen(true);
     autoOpenedOverlayRef.current = true;
@@ -859,6 +944,7 @@ export default function BaseGameWrapper({
   }, []);
   const closeFullscreen = closeOverlay;
   const toggleFullscreen = useCallback(() => {
+    if (fullscreenOpenRef.current && autoOpenedOverlayRef.current) overlayDismissedRef.current = true;
     setFullscreenOverride(null);
     setFullscreenOpen(o => !o);
     autoOpenedOverlayRef.current = false;
@@ -950,8 +1036,8 @@ export default function BaseGameWrapper({
       // Long-press ArrowRight: forward to game (Bandle uses this to reveal answer),
       // fall back to normal nav if the game doesn't handle it. Either way it's a
       // proceed action, so close any open fullscreen overlay first — and an
-      // auto-opened one is only closed, like a short "Weiter".
-      if (consumeAutoOpenedOverlay()) return;
+      // auto-opened one takes it like a short "Weiter".
+      if (advanceAutoOpenedOverlay()) return;
       closeOverlay();
       if (commandHandler) {
         commandHandler(cmd);
@@ -1064,7 +1150,7 @@ export default function BaseGameWrapper({
     } else {
       commandHandler?.(cmd);
     }
-  }, [handleNav, handleBackNav, handleResumeOffer, handleComplete, autoAward, activeTeams, phase, toggleWinner, confirmAward, commandHandler, gameDispatch, resumePausedAudio, freezeActiveTimer, resumeActiveTimer, consumeAutoOpenedOverlay, closeOverlay, toggleFullscreen]));
+  }, [handleNav, handleBackNav, handleResumeOffer, handleComplete, autoAward, activeTeams, phase, toggleWinner, confirmAward, commandHandler, gameDispatch, resumePausedAudio, freezeActiveTimer, resumeActiveTimer, advanceAutoOpenedOverlay, closeOverlay, toggleFullscreen]));
 
   return (
     <FullscreenProvider value={fullscreenValue}>
@@ -1154,7 +1240,7 @@ export default function BaseGameWrapper({
       )}
 
       {fullscreenOpen && fullscreenShown?.type === 'image' && (
-        <Lightbox src={fullscreenShown.src} onClose={closeFullscreen} />
+        <Lightbox src={fullscreenShown.src} onClose={dismissOverlay} onAdvance={advanceOverlay} onBack={backOverlay} />
       )}
       {fullscreenOpen && fullscreenShown?.type === 'video' && (
         <VideoLightbox src={fullscreenShown.src} videoRef={fullscreenShown.videoRef} onClose={closeFullscreen} />

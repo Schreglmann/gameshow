@@ -7,6 +7,15 @@ import '@/styles/show-controls-hidden.css';
 export const SHOW_CONTROLS_HIDDEN_CLASS = 'show-controls-hidden';
 
 /**
+ * Whether the show's own controls are hidden right now. For the rare event
+ * handler that has to know (the start screen's click navigation): read it when
+ * the event fires, do not keep a copy.
+ */
+export function areShowControlsHidden(): boolean {
+  return document.documentElement.classList.contains(SHOW_CONTROLS_HIDDEN_CLASS);
+}
+
+/**
  * Show side of the gamemaster's "Show-Buttons ausblenden" toggle. Follows the
  * cached `show-controls-hidden` channel and sets a class on `<html>`; the
  * hiding itself is CSS (`show-controls-hidden.css`), so no game component
