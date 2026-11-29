@@ -40,6 +40,34 @@ import { normalizeRoster, normalizeSettingsPlayers, rosterTuples } from '@/utils
 
 type JokerTeam = TeamKey;
 
+// ── Fail-safe localStorage writes ──
+// The reducer persists team state as it goes. A write can throw (Firefox
+// QuotaExceededError when the origin's quota is full or its storage is in a
+// broken state, Safari private mode, storage disabled) and a throw inside the
+// reducer unmounts the whole React tree — every zone renders an empty page. So
+// every write goes through these: the in-memory state stays authoritative and
+// the failure is logged once instead of crashing the show.
+
+let storageWriteWarned = false;
+
+function warnStorageWrite(err: unknown): void {
+  if (storageWriteWarned) return;
+  storageWriteWarned = true;
+  console.warn('[GameContext] localStorage write failed — state is kept in memory only until storage works again.', err);
+}
+
+function persist(key: string, value: string): void {
+  try { localStorage.setItem(key, value); } catch (err) { warnStorageWrite(err); }
+}
+
+function unpersist(key: string): void {
+  try { localStorage.removeItem(key); } catch (err) { warnStorageWrite(err); }
+}
+
+function clearPersisted(): void {
+  try { localStorage.clear(); } catch (err) { warnStorageWrite(err); }
+}
+
 /**
  * Was this key actually present in a patch payload? The team-patch actions
  * distinguish "set this team to nothing" from "leave this team alone", and an
@@ -132,8 +160,8 @@ function readTeamName(key: string): string | undefined {
 /** Persist an optional team name; blank/undefined removes the key. */
 function writeTeamName(key: string, value: string | undefined): void {
   const normalized = value?.trim();
-  if (normalized) localStorage.setItem(key, normalized);
-  else localStorage.removeItem(key);
+  if (normalized) persist(key, normalized);
+  else unpersist(key);
 }
 
 // ── Current-game cross-tab sync ──
@@ -162,8 +190,8 @@ function readCurrentGame(): CurrentGame | null {
 
 function writeCurrentGame(value: CurrentGame | null): void {
   try {
-    if (value === null) localStorage.removeItem(CURRENT_GAME_KEY);
-    else localStorage.setItem(CURRENT_GAME_KEY, JSON.stringify(value));
+    if (value === null) unpersist(CURRENT_GAME_KEY);
+    else persist(CURRENT_GAME_KEY, JSON.stringify(value));
   } catch { /* ignore */ }
 }
 
@@ -213,7 +241,7 @@ function readCorrectAnswersMap(): CorrectAnswersMap {
 }
 
 function writeCorrectAnswersMap(map: CorrectAnswersMap): void {
-  localStorage.setItem(CORRECT_ANSWERS_KEY, JSON.stringify(map));
+  persist(CORRECT_ANSWERS_KEY, JSON.stringify(map));
 }
 
 // ── Tally revision (stale-write guard) ──
@@ -241,7 +269,7 @@ function readTallyRev(): number {
 }
 
 function writeTallyRev(rev: number): void {
-  try { localStorage.setItem(TALLY_REV_STORAGE_KEY, String(rev)); } catch { /* ignore */ }
+  persist(TALLY_REV_STORAGE_KEY, String(rev));
 }
 
 /** Extract the rev carried by an inbound tally payload (0 when absent). */
@@ -328,7 +356,7 @@ function readScoreHistory(): ScoreLogEntry[] {
 
 function writeScoreHistory(history: ScoreLogEntry[]): void {
   try {
-    localStorage.setItem(SCORE_HISTORY_KEY, JSON.stringify(history));
+    persist(SCORE_HISTORY_KEY, JSON.stringify(history));
   } catch {
     /* ignore */
   }
@@ -355,8 +383,8 @@ function readDoubleNextGame(): JokerTeam | null {
 
 function writeDoubleNextGame(value: JokerTeam | null): void {
   try {
-    if (value === null) localStorage.removeItem(DOUBLE_NEXT_GAME_KEY);
-    else localStorage.setItem(DOUBLE_NEXT_GAME_KEY, value);
+    if (value === null) unpersist(DOUBLE_NEXT_GAME_KEY);
+    else persist(DOUBLE_NEXT_GAME_KEY, value);
   } catch {
     /* ignore */
   }
@@ -385,7 +413,7 @@ function readTeamStateRev(): number {
 
 function writeTeamStateRev(rev: number): void {
   try {
-    localStorage.setItem(TEAM_STATE_REV_KEY, String(rev));
+    persist(TEAM_STATE_REV_KEY, String(rev));
   } catch {
     /* ignore */
   }
@@ -464,7 +492,7 @@ function applyPointDelta(
   const current = teams[key] ?? 0;
   const newPoints = Math.max(0, current + delta);
   const actualDelta = newPoints - current;
-  localStorage.setItem(key, String(newPoints));
+  persist(key, String(newPoints));
 
   let scoreHistory = teams.scoreHistory ?? [];
   if (!isUndo && actualDelta !== 0) {
@@ -668,12 +696,12 @@ function baseReducer(state: AppState, action: Action): AppState {
         if (!hasField(action.payload, key)) continue;
         const roster = action.payload[key] ?? [];
         teams[key] = roster;
-        localStorage.setItem(key, JSON.stringify(roster));
+        persist(key, JSON.stringify(roster));
       }
       // Persist the reveal flag with every roster write: from here on the rosters
       // can hold a hidden draw, and an absent key would be re-derived as
       // "revealed" on the next reload (see readTeamsRevealed).
-      localStorage.setItem(TEAMS_REVEALED_KEY, String(teams.teamsRevealed === true));
+      persist(TEAMS_REVEALED_KEY, String(teams.teamsRevealed === true));
       return { ...state, teams };
     }
     case 'SET_TEAM_NAMES': {
@@ -694,7 +722,7 @@ function baseReducer(state: AppState, action: Action): AppState {
       // identities/points/jokers are untouched. The GM surfaces derive the
       // mirror from this same flag. See specs/team-order-mirror.md.
       const { swapped } = action.payload;
-      localStorage.setItem('teamOrderSwapped', String(swapped));
+      persist('teamOrderSwapped', String(swapped));
       return { ...state, teams: { ...state.teams, orderSwapped: swapped } };
     }
     case 'SET_TEAMS_REVEALED': {
@@ -703,7 +731,7 @@ function baseReducer(state: AppState, action: Action): AppState {
       // See specs/team-management.md ("Verdeckte Auslosung").
       const { revealed } = action.payload;
       if (state.teams.teamsRevealed === revealed) return state;
-      localStorage.setItem(TEAMS_REVEALED_KEY, String(revealed));
+      persist(TEAMS_REVEALED_KEY, String(revealed));
       return { ...state, teams: { ...state.teams, teamsRevealed: revealed } };
     }
     case 'AWARD_POINTS': {
@@ -754,32 +782,32 @@ function baseReducer(state: AppState, action: Action): AppState {
         teams[`${key}Name`] = undefined;
         teams[`${key}Points`] = 0;
         teams[`${key}JokersUsed`] = [];
-        localStorage.setItem(`${key}Points`, '0');
-        localStorage.removeItem(`${key}Name`);
-        localStorage.removeItem(`${key}JokersUsed`);
+        persist(`${key}Points`, '0');
+        unpersist(`${key}Name`);
+        unpersist(`${key}JokersUsed`);
       }
-      localStorage.removeItem(CORRECT_ANSWERS_KEY);
-      localStorage.removeItem(SCORE_HISTORY_KEY);
-      localStorage.removeItem(DOUBLE_NEXT_GAME_KEY);
+      unpersist(CORRECT_ANSWERS_KEY);
+      unpersist(SCORE_HISTORY_KEY);
+      unpersist(DOUBLE_NEXT_GAME_KEY);
       return { ...state, teams, correctAnswersByGame: {} };
     }
     case 'SET_TEAM_STATE': {
       const ts = action.payload;
       for (const key of ALL_TEAM_KEYS) {
-        localStorage.setItem(key, JSON.stringify(ts[key] ?? []));
+        persist(key, JSON.stringify(ts[key] ?? []));
         writeTeamName(`${key}Name`, ts[`${key}Name`]);
-        localStorage.setItem(`${key}Points`, String(ts[`${key}Points`] ?? 0));
-        localStorage.setItem(`${key}JokersUsed`, JSON.stringify(ts[`${key}JokersUsed`] ?? []));
+        persist(`${key}Points`, String(ts[`${key}Points`] ?? 0));
+        persist(`${key}JokersUsed`, JSON.stringify(ts[`${key}JokersUsed`] ?? []));
       }
       // Seating order survives a partial payload (SessionTab omits it) — only an
       // explicit boolean moves the furniture. The inbound WS path always supplies
       // it, so a remote `false` still clears a local swap.
       const orderSwapped = ts.orderSwapped ?? state.teams.orderSwapped ?? false;
-      localStorage.setItem('teamOrderSwapped', String(orderSwapped));
+      persist('teamOrderSwapped', String(orderSwapped));
       // Same for the reveal flag: SessionTab spreads the current state, but a
       // payload that omits it must not hide (or show) the teams.
       const teamsRevealed = ts.teamsRevealed ?? state.teams.teamsRevealed ?? false;
-      localStorage.setItem(TEAMS_REVEALED_KEY, String(teamsRevealed));
+      persist(TEAMS_REVEALED_KEY, String(teamsRevealed));
       // Adopt an inbound rev when it is ahead of ours (that is how the Lamport
       // clock advances); otherwise bump, so a LOCAL edit built on top of what we
       // already know — the admin Session tab saving, say — still outranks the
@@ -839,7 +867,7 @@ function baseReducer(state: AppState, action: Action): AppState {
           if (stripped.length === current.length) continue;
           changed = true;
           teams[field] = stripped;
-          localStorage.setItem(field, JSON.stringify(stripped));
+          persist(field, JSON.stringify(stripped));
         }
         if (changed) return { ...state, currentGame: next, currentQuestion, teams };
       }
@@ -856,7 +884,7 @@ function baseReducer(state: AppState, action: Action): AppState {
       const current = state.teams[key] ?? [];
       if (current.includes(jokerId)) return state;
       const next = [...current, jokerId];
-      localStorage.setItem(key, JSON.stringify(next));
+      persist(key, JSON.stringify(next));
       return { ...state, teams: { ...state.teams, [key]: next } };
     }
     case 'SET_JOKER_USED': {
@@ -866,16 +894,16 @@ function baseReducer(state: AppState, action: Action): AppState {
       const already = current.includes(jokerId);
       if (used === already) return state;
       const next = used ? [...current, jokerId] : current.filter(id => id !== jokerId);
-      localStorage.setItem(key, JSON.stringify(next));
+      persist(key, JSON.stringify(next));
       return { ...state, teams: { ...state.teams, [key]: next } };
     }
     case 'RESET_JOKERS': {
       const teams: TeamState = { ...state.teams, doubleNextGame: null };
       for (const key of ALL_TEAM_KEYS) {
         teams[`${key}JokersUsed`] = [];
-        localStorage.removeItem(`${key}JokersUsed`);
+        unpersist(`${key}JokersUsed`);
       }
-      localStorage.removeItem(DOUBLE_NEXT_GAME_KEY);
+      unpersist(DOUBLE_NEXT_GAME_KEY);
       return { ...state, teams };
     }
     case 'SET_JOKERS_STATE': {
@@ -958,7 +986,7 @@ function baseReducer(state: AppState, action: Action): AppState {
       return { ...state, correctAnswersByGame: nextMap };
     }
     case 'CLEAR_ALL': {
-      localStorage.clear();
+      clearPersisted();
       const teams: TeamState = { ...emptyTeams(), scoreHistory: [], doubleNextGame: null, orderSwapped: false, teamsRevealed: false };
       return { ...state, teams, correctAnswersByGame: {} };
     }

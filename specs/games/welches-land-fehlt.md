@@ -11,6 +11,7 @@ A `simple-quiz` content game: the map of a world region is shown with one countr
 - [x] On the question map nothing is drawn where the country was: it has the water colour, and the neighbours keep their own outlines. The map carries no labels and no caption.
 - [x] Only countries with a sea coast are used, so the hole runs into the water and its outline stays open (see Authoring rules).
 - [x] On the answer map the country is filled in the highlight colour and labelled with its German name.
+- [x] The map fills the whole 1200×900 canvas: no frame or margin around it, only rounded corners (12 px, transparent outside). The library's layout functions get `padding = 0` for this; their default stays `PADDING` (36 px).
 - [x] Every map of a region uses the same fixed view (`VIEWS` in the script: Europe, South America, Central America, Africa, Middle East, South Asia, East Asia, South-East Asia, Oceania), widened to the canvas aspect ratio.
 - [x] An item can hide further features with `alsoOmit` where Natural Earth splits a country (Somalia + Somaliland). They are filled on the answer map; the label sits in the main feature.
 - [x] Each country is one path carrying fill and outline, and points closer than 1 px to the previous one are dropped: 84 maps take 24 MB instead of 55 MB.

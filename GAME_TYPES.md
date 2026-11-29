@@ -110,6 +110,16 @@ The note is not secret: the show receives it with the game config, it only does 
   }
   ```
 
+- **Question Image in Fullscreen**: Open the question image in the fullscreen overlay as soon as the question appears ("Frage-Bild im Vollbild zeigen" in the admin). The first "Weiter" only closes the overlay; the next one reveals the answer
+  ```json
+  {
+    "question": "Welches Land ist das?",
+    "answer": "Italien",
+    "questionImage": "/images/map-italy.png",
+    "questionImageFullscreen": true
+  }
+  ```
+
 **How to Play**:
 1. Question is displayed to both teams
 2. Teams write down their answers
@@ -144,7 +154,7 @@ The note is not secret: the show receives it with the game config, it only does 
 }
 ```
 
-Question fields match `simple-quiz` (image, audio, list, colors, timer, replaceImage) — `category` is required. `scoringMode` is optional (omit it for the default `standard`).
+Question fields match `simple-quiz` (image, audio, list, colors, timer, replaceImage, questionImageFullscreen) — `category` is required. `scoringMode` is optional (omit it for the default `standard`).
 
 **How the Game Works**:
 1. Category screen reveals the topic of the next question

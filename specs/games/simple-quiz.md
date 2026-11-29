@@ -22,6 +22,7 @@ A standard question-and-answer game where the host reads a question aloud, then 
 - [x] After the last question, audio keeps playing through the award-points phase; it fades out (~2 s) when the landing/title screen of the next game is shown, at which point background music fades back in (~3 s)
 - [x] If the game contains no audio questions at all, background music is never touched — it plays uninterrupted
 - [x] Optional `questionColors`: displays one or more colored boxes (defined by hex codes) below the question text
+- [x] Optional `questionImageFullscreen`: the `questionImage` opens in the fullscreen overlay as soon as the question appears (ignored without a `questionImage`). The first "Weiter" (GM, arrow key or click on the show) only closes the overlay; the next one reveals the answer. Once the host closes it, it stays closed for that question. On reveal it closes and is not reopened (also with `replaceImage`); going back from the answer to the question, or reloading mid-question, opens it again. Applies to `bet-quiz` too (same question shape) — see [gamemaster-fullscreen.md](../gamemaster-fullscreen.md)
 - [x] Optional `timer`: shows a countdown timer (seconds); timer starts when question is displayed
 - [x] When the timer reaches 0 and the question has a `questionAudio`, the question audio is paused (playback stops at its current position)
 - [x] Questions can be randomised if `randomizeQuestions: true` in the game config
@@ -42,6 +43,7 @@ A standard question-and-answer game where the host reads a question aloud, then 
   - `answerAudio?: string`
   - `answerList?: string[]`
   - `questionColors?: string[]`
+  - `questionImageFullscreen?: boolean`
   - `timer?: number`
   - `replaceImage?: boolean`
 
@@ -59,6 +61,7 @@ Every question also accepts the optional `gmInfo` (host-only note, shown in the 
 ## Admin behaviour (SimpleQuizForm)
 - The optional "Zusatzinfo" field is edited in the expanded options panel (not in the collapsed row)
 - Colors are edited in the optional section under "Farben (Hex-Code)"
+- Next to the colors, the toggle **"Frage-Bild im Vollbild zeigen"** sets `questionImageFullscreen` (removed from the JSON when off). It is disabled while the question has no `Frage-Bild`; the row wraps below the colors on narrow screens
 - Each color entry shows a clickable swatch (opens the native color picker) and a text input
 - Text input validates on blur: valid `#rrggbb` values are committed; invalid values show an error toast and revert to the last valid value
 - Compact badge view shows small colored squares when a question has colors set

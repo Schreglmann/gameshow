@@ -4387,6 +4387,9 @@ components:
         questionAudioEnd: { type: number }
         questionAudioLoop: { type: boolean }
         questionColors: { type: array, items: { type: string } }
+        questionImageFullscreen:
+          type: boolean
+          description: Open `questionImage` in the show's fullscreen overlay as soon as the question appears.
         replaceImage: { type: boolean }
         timer: { type: number }
         disabled: { type: boolean }

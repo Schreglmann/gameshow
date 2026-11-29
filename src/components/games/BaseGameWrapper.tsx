@@ -327,6 +327,27 @@ export default function BaseGameWrapper({
   // When a specific element is clicked on the show we enlarge exactly that one;
   // the GM toggle (no click context) falls back to the registered media.
   const [fullscreenOverride, setFullscreenOverride] = useState<FullscreenMedia | null>(null);
+  // Media registered with `autoOpen` opens the overlay by itself (simple-quiz
+  // `questionImageFullscreen`). `autoOpenKeyRef` holds the src already opened
+  // for this question, so a host who closes the overlay keeps it closed;
+  // `autoOpenedOverlayRef` marks the open overlay as auto-opened, which makes
+  // the next "Weiter" only close it. `fullscreenOpenRef` mirrors the state for
+  // the nav callbacks. See specs/gamemaster-fullscreen.md.
+  const autoOpenKeyRef = useRef<string | null>(null);
+  const autoOpenedOverlayRef = useRef(false);
+  const fullscreenOpenRef = useRef(false);
+  fullscreenOpenRef.current = fullscreenOpen;
+  const closeOverlay = useCallback(() => {
+    setFullscreenOpen(false);
+    setFullscreenOverride(null);
+    autoOpenedOverlayRef.current = false;
+  }, []);
+  /** True (and closes the overlay) when a "Weiter" should only close an auto-opened overlay. */
+  const consumeAutoOpenedOverlay = useCallback((): boolean => {
+    if (!fullscreenOpenRef.current || !autoOpenedOverlayRef.current) return false;
+    closeOverlay();
+    return true;
+  }, [closeOverlay]);
 
   const { state: gameState, dispatch: gameDispatch } = useGameContext();
 
@@ -390,8 +411,10 @@ export default function BaseGameWrapper({
   const handleNav = useCallback(() => {
     // Proceeding (reveal answer / next question / phase change) supersedes a
     // fullscreen overlay — close it so the host never advances behind it.
-    setFullscreenOpen(false);
-    setFullscreenOverride(null);
+    // An auto-opened overlay hides the question text, so then the first
+    // "Weiter" only closes it and the next one proceeds.
+    if (consumeAutoOpenedOverlay()) return;
+    closeOverlay();
     if (phase === 'landing') {
       // Starting a self-scored game from its title screen clears its per-question tally:
       // that tally IS the game's score, and it lives for the whole session, so a restart
@@ -411,7 +434,7 @@ export default function BaseGameWrapper({
     } else if (phase === 'game') {
       navHandler?.();
     }
-  }, [phase, navHandler, autoScored, currentIndex, gameDispatch]);
+  }, [phase, navHandler, autoScored, currentIndex, gameDispatch, consumeAutoOpenedOverlay, closeOverlay]);
 
   // Jump back to where the show was before the reload. The game component
   // mounts with the phase change and reads the armed token for its question.
@@ -427,8 +450,7 @@ export default function BaseGameWrapper({
   }, [phase, currentIndex, onRulesShow, onNextShow]);
 
   const handleBackNav = useCallback(() => {
-    setFullscreenOpen(false);
-    setFullscreenOverride(null);
+    closeOverlay();
     if (phase === 'game') {
       const handled = backNavHandler?.() ?? false;
       if (!handled) {
@@ -446,7 +468,7 @@ export default function BaseGameWrapper({
       // rules / start page. GameScreen owns the destination decision.
       onPrevGame?.();
     }
-  }, [phase, backNavHandler, rules.length, onPrevGame]);
+  }, [phase, backNavHandler, rules.length, onPrevGame, closeOverlay]);
 
   useKeyboardNavigation({
     onNext: handleNav,
@@ -751,8 +773,10 @@ export default function BaseGameWrapper({
       setDeadlineTotalSeconds(null);
       setDeadlineRunning(false);
       pausedRemainingMsRef.current = null;
-      setFullscreenOpen(false);
-      setFullscreenOverride(null);
+      closeOverlay();
+      // A new question may auto-open its media again (the effect below runs
+      // in this same flush, so a re-open never flickers).
+      autoOpenKeyRef.current = null;
       // The previous question's audio is no longer relevant — discard any
       // pending resume state so we don't try to replay a stale element.
       pausedMediaRef.current = [];
@@ -768,7 +792,7 @@ export default function BaseGameWrapper({
         expiryClearTimerRef.current = null;
       }
     }
-  }, [questionToken]);
+  }, [questionToken, closeOverlay]);
 
   // A live question add/remove shifted this game's question indices. The
   // correct-answer tally is keyed by index, so re-key it in the same beat or
@@ -808,24 +832,36 @@ export default function BaseGameWrapper({
   // Close the fullscreen overlay the moment its media leaves the screen
   // (game hid it / advanced), so it can't linger over unrelated content.
   useEffect(() => {
-    if (!fullscreenMedia) {
-      setFullscreenOpen(false);
-      setFullscreenOverride(null);
+    if (!fullscreenMedia) closeOverlay();
+  }, [fullscreenMedia, closeOverlay]);
+
+  // Auto-open media registered with `autoOpen`, once per question. Declared
+  // after the per-question reset and the media-left effect so it runs after
+  // their close in the same flush. Media without `autoOpen` (e.g. the answer
+  // after a reveal) clears the key, so going back to the question re-opens it.
+  useEffect(() => {
+    if (fullscreenMedia?.type !== 'image' || !fullscreenMedia.autoOpen) {
+      autoOpenKeyRef.current = null;
+      return;
     }
-  }, [fullscreenMedia]);
+    if (autoOpenKeyRef.current === fullscreenMedia.src) return;
+    autoOpenKeyRef.current = fullscreenMedia.src;
+    setFullscreenOverride(null);
+    setFullscreenOpen(true);
+    autoOpenedOverlayRef.current = true;
+  }, [fullscreenMedia, questionToken]);
 
   // Stable fullscreen API exposed to descendant game components.
   const openFullscreen = useCallback((media?: FullscreenMedia) => {
     setFullscreenOverride(media ?? null);
     setFullscreenOpen(true);
+    autoOpenedOverlayRef.current = false;
   }, []);
-  const closeFullscreen = useCallback(() => {
-    setFullscreenOpen(false);
-    setFullscreenOverride(null);
-  }, []);
+  const closeFullscreen = closeOverlay;
   const toggleFullscreen = useCallback(() => {
     setFullscreenOverride(null);
     setFullscreenOpen(o => !o);
+    autoOpenedOverlayRef.current = false;
   }, []);
   const fullscreenValue = useMemo(() => ({
     currentMedia: fullscreenMedia,
@@ -913,9 +949,10 @@ export default function BaseGameWrapper({
     } else if (cmd.controlId === 'nav-forward-long') {
       // Long-press ArrowRight: forward to game (Bandle uses this to reveal answer),
       // fall back to normal nav if the game doesn't handle it. Either way it's a
-      // proceed action, so close any open fullscreen overlay first.
-      setFullscreenOpen(false);
-      setFullscreenOverride(null);
+      // proceed action, so close any open fullscreen overlay first — and an
+      // auto-opened one is only closed, like a short "Weiter".
+      if (consumeAutoOpenedOverlay()) return;
+      closeOverlay();
       if (commandHandler) {
         commandHandler(cmd);
       } else {
@@ -956,8 +993,7 @@ export default function BaseGameWrapper({
       }
     } else if (cmd.controlId === 'toggle-fullscreen') {
       // GM toggle has no click context — always show the registered media.
-      setFullscreenOverride(null);
-      setFullscreenOpen(o => !o);
+      toggleFullscreen();
     } else if (cmd.controlId === 'timer-pause') {
       // Freeze whichever timer is active (deadline OR per-question): capture the
       // remaining ms so Resume re-derives a fresh absolute endsAt on the correct
@@ -1028,7 +1064,7 @@ export default function BaseGameWrapper({
     } else {
       commandHandler?.(cmd);
     }
-  }, [handleNav, handleBackNav, handleResumeOffer, handleComplete, autoAward, activeTeams, phase, toggleWinner, confirmAward, commandHandler, gameDispatch, resumePausedAudio, freezeActiveTimer, resumeActiveTimer]));
+  }, [handleNav, handleBackNav, handleResumeOffer, handleComplete, autoAward, activeTeams, phase, toggleWinner, confirmAward, commandHandler, gameDispatch, resumePausedAudio, freezeActiveTimer, resumeActiveTimer, consumeAutoOpenedOverlay, closeOverlay, toggleFullscreen]));
 
   return (
     <FullscreenProvider value={fullscreenValue}>

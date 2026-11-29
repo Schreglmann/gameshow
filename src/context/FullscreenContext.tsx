@@ -17,7 +17,9 @@ import { createContext, useContext, useEffect, useRef, type RefObject } from 're
  */
 
 export type FullscreenMedia =
-  | { type: 'image'; src: string }
+  /** `autoOpen`: open the overlay as soon as this media is registered (once per
+   *  question; a host who closes it keeps it closed). See specs/gamemaster-fullscreen.md. */
+  | { type: 'image'; src: string; autoOpen?: boolean }
   | { type: 'video'; src: string; videoRef: RefObject<HTMLVideoElement | null> };
 
 interface FullscreenContextValue {
@@ -58,8 +60,8 @@ export function useFullscreen(): { open: (media?: FullscreenMedia) => void; clos
 export function useRegisterFullscreenMedia(media: FullscreenMedia | null): void {
   const ctx = useContext(FullscreenContext);
   // The media object is a fresh literal each render; key the effect on its
-  // stable identity (type + src) and read the latest object via a ref.
-  const key = media ? `${media.type}|${media.src}` : null;
+  // stable identity (type + src + autoOpen) and read the latest object via a ref.
+  const key = media ? `${media.type}|${media.src}|${media.type === 'image' && media.autoOpen ? 1 : 0}` : null;
   const mediaRef = useRef(media);
   mediaRef.current = media;
   const register = ctx?.registerMedia;

@@ -38,7 +38,8 @@ const isEmpty = (q: SimpleQuizQuestion) =>
   (!q.answerList || q.answerList.length === 0) &&
   (!q.questionColors || q.questionColors.length === 0) &&
   q.timer === undefined &&
-  !q.replaceImage;
+  !q.replaceImage &&
+  !q.questionImageFullscreen;
 
 interface ColorListProps {
   colors: string[];
@@ -143,7 +144,7 @@ export default function SimpleQuizForm({ questions, onChange, otherInstances, on
 
   const hasOptional = (q: SimpleQuizQuestion) =>
     q.info || q.gmInfo || q.questionImage || q.answerImage || q.questionAudio || q.answerAudio ||
-    q.replaceImage || q.timer !== undefined || (q.answerList && q.answerList.length > 0) ||
+    q.replaceImage || q.questionImageFullscreen || q.timer !== undefined || (q.answerList && q.answerList.length > 0) ||
     (q.questionColors && q.questionColors.length > 0);
 
   const hasTrim = (q: SimpleQuizQuestion) =>
@@ -403,14 +404,28 @@ export default function SimpleQuizForm({ questions, onChange, otherInstances, on
                   )}
                 </div>
               </div>
-              <div className="full-width">
-                <label className="be-label">Farben (Hex-Code)</label>
-                <ColorList
-                  colors={q.questionColors ?? []}
-                  onChange={colors => update(i, { questionColors: colors.length > 0 ? colors : undefined })}
-                  onUpdate={colors => update(i, { questionColors: colors.length > 0 ? colors : undefined })}
-                  onError={showError}
-                />
+              <div className="full-width" style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'flex-start', columnGap: 24, rowGap: 8 }}>
+                <div style={{ flex: '1 1 260px', minWidth: 0 }}>
+                  <label className="be-label">Farben (Hex-Code)</label>
+                  <ColorList
+                    colors={q.questionColors ?? []}
+                    onChange={colors => update(i, { questionColors: colors.length > 0 ? colors : undefined })}
+                    onUpdate={colors => update(i, { questionColors: colors.length > 0 ? colors : undefined })}
+                    onError={showError}
+                  />
+                </div>
+                <div style={{ flex: '0 1 auto', alignSelf: 'flex-end', display: 'flex', alignItems: 'center', marginBottom: 6 }}>
+                  <label className="be-toggle" style={{ margin: 0 }} title={q.questionImage ? 'Das Frage-Bild öffnet sich beim Anzeigen der Frage direkt im Vollbild' : 'Nur mit Frage-Bild'}>
+                    <input
+                      type="checkbox"
+                      checked={q.questionImageFullscreen ?? false}
+                      disabled={!q.questionImage}
+                      onChange={e => update(i, { questionImageFullscreen: e.target.checked || undefined })}
+                    />
+                    <span className="be-toggle-track" />
+                    <span className="be-toggle-label">Frage-Bild im Vollbild zeigen</span>
+                  </label>
+                </div>
               </div>
               <div className="full-width">
                 <label className="be-label">Mehrzeilige Antwort (eine Zeile pro Abschnitt)</label>

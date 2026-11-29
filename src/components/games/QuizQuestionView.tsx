@@ -48,7 +48,10 @@ export default function QuizQuestionView({
     : q.questionImage
       ? shownQuestionImage
       : undefined;
-  useRegisterFullscreenMedia(fullscreenSrc ? { type: 'image', src: fullscreenSrc } : null);
+  // `questionImageFullscreen` asks for the question image to open in the overlay
+  // as soon as the question appears — question phase only, never on reveal.
+  const autoOpen = !!q.questionImageFullscreen && !!q.questionImage && !showAnswer;
+  useRegisterFullscreenMedia(fullscreenSrc ? { type: 'image', src: fullscreenSrc, autoOpen } : null);
 
   const isEmojiOnly = useMemo(() => {
     const stripped = q.question.replace(/[\s\uFE0F]/g, '');

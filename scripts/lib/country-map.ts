@@ -6,7 +6,8 @@
 // from scripts/generate-laendergrenzen-maps.ts; that script still carries its
 // own copy.
 //
-// Layout: a 1200x900 canvas with PADDING on every side. `captionHeight`
+// Layout: a 1200x900 canvas with PADDING on every side (the layout functions
+// take a `padding` argument, 0 = the map runs to the canvas edge). `captionHeight`
 // reserves space under the map for a caption line (0 = the map uses the full
 // height).
 import fs from 'fs';
@@ -154,20 +155,20 @@ export interface Projection {
   fromY: (y: number) => number;
 }
 
-export function buildProjection(bbox: Bbox, captionHeight = 0): Projection {
+export function buildProjection(bbox: Bbox, captionHeight = 0, padding = PADDING): Projection {
   const [minLon, minLat, maxLon, maxLat] = bbox;
   const centerLat = (minLat + maxLat) / 2;
   const cosLat = Math.cos((centerLat * Math.PI) / 180);
   // Geographic span in "equal-area-ish" units: lon scaled by cos(centerLat).
   const wGeo = (maxLon - minLon) * cosLat;
   const hGeo = maxLat - minLat;
-  const innerW = SVG_WIDTH - 2 * PADDING;
-  const innerH = SVG_HEIGHT - 2 * PADDING - captionHeight;
+  const innerW = SVG_WIDTH - 2 * padding;
+  const innerH = SVG_HEIGHT - 2 * padding - captionHeight;
   const scale = Math.min(innerW / wGeo, innerH / hGeo);
   const drawW = wGeo * scale;
   const drawH = hGeo * scale;
-  const offsetX = PADDING + (innerW - drawW) / 2;
-  const offsetY = PADDING + (innerH - drawH) / 2;
+  const offsetX = padding + (innerW - drawW) / 2;
+  const offsetY = padding + (innerH - drawH) / 2;
   return {
     toX: (lon) => offsetX + (lon - minLon) * cosLat * scale,
     toY: (lat) => offsetY + (maxLat - lat) * scale,
@@ -491,11 +492,12 @@ export function computeFontSize(
   inscribedRadius: number,
   bbox: [number, number, number, number],
   captionHeight = 0,
+  padding = PADDING,
 ): number {
   const centerLat = (bbox[1] + bbox[3]) / 2;
   const cosLat = Math.cos((centerLat * Math.PI) / 180);
-  const dx = ((inscribedRadius * cosLat) / ((bbox[2] - bbox[0]) * cosLat)) * (SVG_WIDTH - 2 * PADDING);
-  const dy = (inscribedRadius / (bbox[3] - bbox[1])) * (SVG_HEIGHT - 2 * PADDING - captionHeight);
+  const dx = ((inscribedRadius * cosLat) / ((bbox[2] - bbox[0]) * cosLat)) * (SVG_WIDTH - 2 * padding);
+  const dy = (inscribedRadius / (bbox[3] - bbox[1])) * (SVG_HEIGHT - 2 * padding - captionHeight);
   const usable = Math.min(dx, dy);
   const charWidthFactor = 0.55;
   const fitByWidth = (usable * 1.7) / (text.length * charWidthFactor);
@@ -516,10 +518,10 @@ export function renderLabelAt(
 // Widen or heighten a bbox (symmetrically) so that, projected, it has exactly
 // the aspect ratio of the drawable area — the map then fills the whole canvas
 // instead of being letterboxed.
-export function fitBboxToCanvas(bbox: Bbox, captionHeight = 0): Bbox {
+export function fitBboxToCanvas(bbox: Bbox, captionHeight = 0, padding = PADDING): Bbox {
   const [minLon, minLat, maxLon, maxLat] = bbox;
-  const innerW = SVG_WIDTH - 2 * PADDING;
-  const innerH = SVG_HEIGHT - 2 * PADDING - captionHeight;
+  const innerW = SVG_WIDTH - 2 * padding;
+  const innerH = SVG_HEIGHT - 2 * padding - captionHeight;
   const target = innerW / innerH;
   const cosLat = Math.cos((((minLat + maxLat) / 2) * Math.PI) / 180);
   const wGeo = (maxLon - minLon) * cosLat;

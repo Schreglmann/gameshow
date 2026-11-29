@@ -24,7 +24,6 @@
 import fs from 'fs';
 import path from 'path';
 import {
-  PADDING,
   SVG_HEIGHT,
   SVG_WIDTH,
   alignRingsToBbox,
@@ -122,6 +121,12 @@ const items: Item[] = [
 // Points closer than this (px) to the previous one are dropped.
 const MIN_STEP = 1;
 
+// The map runs to the canvas edge: no frame around it, only rounded corners
+// (CORNER_RADIUS, transparent outside), so the show and its fullscreen view
+// display the map itself and nothing else.
+const PAD = 0;
+const CORNER_RADIUS = 12;
+
 const WATER = '#16213b';
 const LAND = '#3b5a8c';
 const LAND_STROKE = '#9bb6e0';
@@ -129,8 +134,8 @@ const MISSING = '#f4a261';
 const MISSING_STROKE = '#c97a2c';
 
 function generateSVGs(item: Item, features: GeoFeature[]): { question: string; solution: string } {
-  const bbox = fitBboxToCanvas(VIEWS[item.view]);
-  const proj = buildProjection(bbox);
+  const bbox = fitBboxToCanvas(VIEWS[item.view], 0, PAD);
+  const proj = buildProjection(bbox, 0, PAD);
   // Geometry is clipped to a box 40 % larger than the view, so the clip edges
   // (and the artifact segments along them) fall outside the visible frame.
   const renderBbox = expandBbox(bbox, 0.4);
@@ -166,19 +171,13 @@ function generateSVGs(item: Item, features: GeoFeature[]): { question: string; s
   if (missingPaths.length === 0) throw new Error(`${item.answer} is outside the "${item.view}" view`);
 
   const init = labelInVisibleArea(omittedPolys, bbox);
-  const font = computeFontSize(item.answer, init.inscribedRadius, bbox);
+  const font = computeFontSize(item.answer, init.inscribedRadius, bbox, 0, PAD);
   const pos = clampLabelToBbox(init.lon, init.lat, font, item.answer, bbox, proj);
   const label = renderLabelAt(item.answer, pos.lon, pos.lat, font, proj);
 
-  const frameX = PADDING;
-  const frameY = PADDING;
-  const frameW = SVG_WIDTH - 2 * PADDING;
-  const frameH = SVG_HEIGHT - 2 * PADDING;
-
   const build = (extra: string[]): string => `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${SVG_WIDTH} ${SVG_HEIGHT}" width="${SVG_WIDTH}" height="${SVG_HEIGHT}" overflow="hidden">
-  <defs><clipPath id="frame"><rect x="${frameX}" y="${frameY}" width="${frameW}" height="${frameH}" rx="8"/></clipPath></defs>
-  <rect width="${SVG_WIDTH}" height="${SVG_HEIGHT}" fill="#1a1a2e" rx="12"/>
-  <rect x="${frameX}" y="${frameY}" width="${frameW}" height="${frameH}" fill="${WATER}" rx="8"/>
+  <defs><clipPath id="frame"><rect width="${SVG_WIDTH}" height="${SVG_HEIGHT}" rx="${CORNER_RADIUS}"/></clipPath></defs>
+  <rect width="${SVG_WIDTH}" height="${SVG_HEIGHT}" fill="${WATER}" rx="${CORNER_RADIUS}"/>
   <g clip-path="url(#frame)">
 ${[...landPaths, ...extra].join('\n')}
   </g>

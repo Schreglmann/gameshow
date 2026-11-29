@@ -12,15 +12,17 @@ Give the gamemaster a **"Vollbild"** toggle button that appears whenever an imag
 - [ ] Fullscreen closes automatically on any navigation/proceed — revealing the answer, advancing to the next question, or going back (via GM `nav-forward`/`nav-forward-long`/`nav-back`, on-screen click, or keyboard) — so the host never advances behind the overlay. It also closes when the registered media leaves the screen.
 - [ ] Videos open in the synced `VideoLightbox` (enlarged copy carries audio, source muted); images in the image `Lightbox` (cover-override applied).
 - [ ] Running a show without a gamemaster connected is unaffected; the on-show click behaviour is unchanged.
+- [x] **Auto-open:** media registered with `autoOpen: true` opens the overlay by itself, once per question (simple-quiz / bet-quiz `questionImageFullscreen`). If the host closes it, it stays closed for that question. Media registered without `autoOpen` (for example the answer after a reveal) clears the "already opened" mark, so going back to the question opens it again. While the open overlay is an auto-opened one, a GM `nav-forward` / `nav-forward-long` **only closes it** and does not proceed, matching the arrow keys and click on the show, which only close the overlay. An overlay opened by a click or by the GM toggle keeps the close-and-proceed behaviour above.
 
 ## State / data changes
 - New command `toggle-fullscreen` on the existing `gamemaster-command` channel (a new value of the generic `controlId` string — no payload/schema shape change). Handled centrally in `BaseGameWrapper`.
 - New **FullscreenContext** (`src/context/FullscreenContext.tsx`) — a local UI-coordination context (like `ThemeContext` / `AudioCoverMetaContext`), **not** app/game state. Exposes:
-  - `FullscreenMedia = { type: 'image'; src: string } | { type: 'video'; src: string; videoRef: RefObject<HTMLVideoElement | null> }`
+  - `FullscreenMedia = { type: 'image'; src: string; autoOpen?: boolean } | { type: 'video'; src: string; videoRef: RefObject<HTMLVideoElement | null> }`
   - Provider value `{ registerMedia(media | null), open(), close(), toggle(), isOpen, currentMedia }`
   - `useRegisterFullscreenMedia(media | null)` — registers the currently-visible media while mounted, clears on unmount/hide.
   - `useFullscreen()` → `{ open, close, toggle, isOpen }`.
 - State (`fullscreenMedia`, `fullscreenOpen`) lives in `BaseGameWrapper`, which provides the context, derives the GM control, handles the command, and renders the single overlay.
+- Auto-open is decided in `BaseGameWrapper`, not in the game: child effects run before the parent's per-question reset, which closes the overlay. The auto-open effect is declared after that reset, so in the same flush the close comes first and the reopen second. `autoOpenKeyRef` (the `src` already opened, cleared on question change and when non-`autoOpen` media is registered) and `autoOpenedOverlayRef` (the open overlay was opened automatically) are refs, not state.
 - No new HTTP endpoints. No `AppState` change.
 
 ## UI behaviour

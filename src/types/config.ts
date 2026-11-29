@@ -50,6 +50,8 @@ export interface SimpleQuizQuestion extends GmInfoField {
   questionAudioEnd?: number;
   questionAudioLoop?: boolean;
   questionColors?: string[];
+  /** Open `questionImage` in the fullscreen overlay as soon as the question appears. Ignored without a `questionImage`. */
+  questionImageFullscreen?: boolean;
   replaceImage?: boolean;
   timer?: number;
   disabled?: boolean;

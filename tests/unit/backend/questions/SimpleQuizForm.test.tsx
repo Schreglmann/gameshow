@@ -127,9 +127,42 @@ describe('SimpleQuizForm', () => {
     const user = userEvent.setup();
     render(<SimpleQuizForm questions={[{ question: 'Q', answer: 'A' }]} onChange={onChange} />);
     await user.click(screen.getByTitle('Optionen'));
-    const checkbox = screen.getByRole('checkbox');
+    const checkbox = screen.getByRole('checkbox', { name: 'Bild ersetzen bei Auflösung' });
     await user.click(checkbox);
     expect(onChange).toHaveBeenLastCalledWith([{ question: 'Q', answer: 'A', replaceImage: true }]);
+  });
+
+  describe('questionImageFullscreen', () => {
+    const toggle = () => screen.getByRole('checkbox', { name: 'Frage-Bild im Vollbild zeigen' });
+
+    it('sits in the same row as Farben (Hex-Code)', async () => {
+      const user = userEvent.setup();
+      render(<SimpleQuizForm questions={[{ question: 'Q', answer: 'A', questionImage: '/images/q.jpg' }]} onChange={vi.fn()} />);
+      await user.click(screen.getByTitle('Optionen'));
+      const row = screen.getByText('Farben (Hex-Code)').closest('.full-width');
+      expect(row).toContainElement(toggle());
+    });
+
+    it('sets the flag when switched on and removes it when switched off', async () => {
+      const onChange = vi.fn();
+      const user = userEvent.setup();
+      const q: SimpleQuizQuestion = { question: 'Q', answer: 'A', questionImage: '/images/q.jpg' };
+      const { rerender } = render(<SimpleQuizForm questions={[q]} onChange={onChange} />);
+      await user.click(screen.getByTitle('Optionen'));
+      await user.click(toggle());
+      expect(onChange).toHaveBeenLastCalledWith([{ ...q, questionImageFullscreen: true }]);
+
+      rerender(<SimpleQuizForm questions={[{ ...q, questionImageFullscreen: true }]} onChange={onChange} />);
+      await user.click(toggle());
+      expect(onChange.mock.calls.at(-1)![0][0]).not.toHaveProperty('questionImageFullscreen');
+    });
+
+    it('is disabled without a question image', async () => {
+      const user = userEvent.setup();
+      render(<SimpleQuizForm questions={[{ question: 'Q', answer: 'A' }]} onChange={vi.fn()} />);
+      await user.click(screen.getByTitle('Optionen'));
+      expect(toggle()).toBeDisabled();
+    });
   });
 
   it('shows optional indicator when question has optional fields set', () => {

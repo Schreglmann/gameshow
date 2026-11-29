@@ -436,6 +436,116 @@ describe('SimpleQuiz', () => {
     expect(document.querySelector('.color-swatches')).not.toBeInTheDocument();
   });
 
+  describe('questionImageFullscreen', () => {
+    const lightboxImg = () => document.querySelector('#imageLightbox img') as HTMLImageElement | null;
+    async function clickNav(user: ReturnType<typeof userEvent.setup>) {
+      const div = document.createElement('div');
+      document.body.appendChild(div);
+      await user.click(div);
+      document.body.removeChild(div);
+    }
+
+    it('opens the question image in fullscreen as soon as the question appears', async () => {
+      const user = userEvent.setup();
+      renderQuiz(makeConfig({
+        questions: [
+          { question: 'Q', answer: 'A', questionImage: '/images/question.jpg', questionImageFullscreen: true },
+          { question: 'Q2', answer: 'A2' },
+        ],
+      }));
+      await waitFor(() => expect(screen.getByText('Test Quiz')).toBeInTheDocument());
+      await advanceToGame(user);
+
+      await waitFor(() => expect(lightboxImg()?.src).toContain('/images/question.jpg'));
+    });
+
+    it('does not open fullscreen without the flag', async () => {
+      const user = userEvent.setup();
+      renderQuiz(makeConfig({
+        questions: [
+          { question: 'Q', answer: 'A', questionImage: '/images/question.jpg' },
+          { question: 'Q2', answer: 'A2' },
+        ],
+      }));
+      await waitFor(() => expect(screen.getByText('Test Quiz')).toBeInTheDocument());
+      await advanceToGame(user);
+
+      await waitFor(() => expect(document.querySelector('.quiz-image')).toBeInTheDocument());
+      expect(lightboxImg()).toBeNull();
+    });
+
+    it('first Weiter only closes the overlay, the next reveals; back to the question re-opens it', async () => {
+      const user = userEvent.setup();
+      renderQuiz(makeConfig({
+        questions: [
+          { question: 'Q', answer: 'A', questionImage: '/images/question.jpg', answerImage: '/images/answer.jpg', replaceImage: true, questionImageFullscreen: true },
+          { question: 'Q2', answer: 'A2' },
+        ],
+      }));
+      await waitFor(() => expect(screen.getByText('Test Quiz')).toBeInTheDocument());
+      await advanceToGame(user);
+      await waitFor(() => expect(lightboxImg()).not.toBeNull());
+
+      // First Weiter: overlay closes, answer still hidden.
+      await clickNav(user);
+      await waitFor(() => expect(lightboxImg()).toBeNull());
+      expect(document.querySelector('.quiz-answer')).not.toBeInTheDocument();
+
+      // Second Weiter: answer revealed, overlay stays closed (also with replaceImage).
+      await clickNav(user);
+      await waitFor(() => expect(document.querySelector('.quiz-answer')).toBeInTheDocument());
+      expect(lightboxImg()).toBeNull();
+
+      // Back to the question phase: the overlay opens again.
+      act(() => {
+        document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowLeft', bubbles: true }));
+      });
+      await waitFor(() => expect(lightboxImg()?.src).toContain('/images/question.jpg'));
+    });
+
+    it('stays closed for the question once the host closes it', async () => {
+      const user = userEvent.setup();
+      renderQuiz(makeConfig({
+        questions: [
+          { question: 'Q', answer: 'A', questionImage: '/images/question.jpg', questionImageFullscreen: true },
+          { question: 'Q2', answer: 'A2' },
+        ],
+      }));
+      await waitFor(() => expect(screen.getByText('Test Quiz')).toBeInTheDocument());
+      await advanceToGame(user);
+      await waitFor(() => expect(lightboxImg()).not.toBeNull());
+
+      act(() => {
+        document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+      });
+      await waitFor(() => expect(lightboxImg()).toBeNull());
+      // Give any stray effect a chance to re-open it.
+      await act(async () => { await new Promise(r => setTimeout(r, 50)); });
+      expect(lightboxImg()).toBeNull();
+    });
+
+    it('re-opens on the next question that has the flag', async () => {
+      const user = userEvent.setup();
+      renderQuiz(makeConfig({
+        questions: [
+          { question: 'Q', answer: 'A', questionImage: '/images/same.jpg', questionImageFullscreen: true },
+          { question: 'Q2', answer: 'A2', questionImage: '/images/same.jpg', questionImageFullscreen: true },
+          { question: 'Q3', answer: 'A3' },
+        ],
+      }));
+      await waitFor(() => expect(screen.getByText('Test Quiz')).toBeInTheDocument());
+      await advanceToGame(user);
+      await waitFor(() => expect(lightboxImg()).not.toBeNull());
+
+      await clickNav(user); // close overlay
+      await clickNav(user); // reveal
+      await waitFor(() => expect(document.querySelector('.quiz-answer')).toBeInTheDocument());
+      await clickNav(user); // next question (same image)
+      await waitFor(() => expect(screen.getByText('Q2')).toBeInTheDocument());
+      await waitFor(() => expect(lightboxImg()?.src).toContain('/images/same.jpg'));
+    });
+  });
+
   it('renders info subtitle above the question when provided', async () => {
     const user = userEvent.setup();
     const config = makeConfig({

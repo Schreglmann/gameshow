@@ -1209,7 +1209,9 @@
   border-radius: 5px;
   padding: 5px 8px;
   margin-bottom: 3px;
-  transition: border-color 0.12s;
+  /* No hover transition here or on the inputs inside (see `.question-block .be-input`):
+   * in Firefox an animated border repaint sometimes left part of the row's inputs
+   * showing an older frame (a dark box with a hard vertical edge) until the next hover. */
   /* `contain: layout style` scopes layout + style recalc per row so a change in one
    * block doesn't force the others to re-layout. Tried `content-visibility: auto` and
    * `transform: translateZ(0)` here to fix Chrome's fast-scroll paint lag but both
@@ -1269,6 +1271,12 @@
 .question-block-inputs .be-input {
   padding: 4px 8px;
   height: 28px;
+}
+
+.question-block .be-input,
+.question-block .be-textarea,
+.question-block .be-select {
+  transition: none;
 }
 
 .question-num {
