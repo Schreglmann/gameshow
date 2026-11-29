@@ -53,11 +53,21 @@ When the Node server dies during a live show, it comes back by itself within abo
 - [x] Using the offer (show button or GM `resume-previous` command) jumps straight to the saved phase and, in the game phase, the saved question, and restores the high-water mark. It runs the same side effects as reaching that phase normally (`onRulesShow` for the game phase — fades out background music —, `onNextShow` for the award screen) but does not reset an auto-scored game's tally.
 - [x] Leaving the title screen any other way (forward, back, another game) drops the offer for good. A second reload while the offer is still open keeps it.
 
-### Fresh question order after clearing localStorage
-- [x] The store is tied to a deck session token in `localStorage` (`show:deckSession`, a random id). The `sessionStorage` snapshot records the token it was written under.
-- [x] At boot, when the token is missing (localStorage was cleared) or differs from the snapshot's, the snapshot is discarded: every game deals a new question order, and there is no position or resume offer. A new token is written.
-- [x] When the show moves to a different game and the token is missing or changed (localStorage cleared while the tab stayed open), the stored orders are discarded the same way. A live refresh of the running game never checks, so a running game is never re-dealt.
-- [x] A missing token counts as "localStorage cleared" only when a new token can be saved (written and read back). When it cannot (storage full, blocked, removed by an extension), the snapshot is kept under its own session — otherwise every reload would discard it and no resume offer would ever appear — and the show logs one `console.warn`.
+### Fresh question order after "Alle LocalStorage-Daten löschen"
+- [x] The server keeps a **deck session id** (random UUID) in the gitignored sidecar `.show-deck-session.json` (atomic tmp + rename), created at first boot and restored after a restart. It publishes `{ id }` on the cached WebSocket channel `show-deck-session`, so every show tab gets it on connect.
+- [x] `POST /api/backend/deck-session/reset` makes a new id, saves it and broadcasts it. The admin Session tab's "Alle LocalStorage-Daten löschen" button calls it after clearing localStorage; if the call fails it says so ("Fragenreihenfolge konnte nicht zurückgesetzt werden").
+- [x] The `sessionStorage` snapshot records the deck session id it belongs to. When a show tab receives an id that differs from its own, it drops every stored question order, the resume offer and the resume token, adopts the new id and remounts the current game at its title screen: every game deals a new order and there is no "Zurück zu Frage N".
+- [x] A tab without an id (new tab, or a snapshot from an older version without one) adopts the id it receives without dropping anything. Receiving the same id again changes nothing, so reloads and reconnects keep the order.
+- [x] Nothing here depends on writing to `localStorage`: it works in a browser whose localStorage quota is full (Firefox shares one quota across all `localhost` ports) and for a show on another device.
+- Clearing localStorage any other way (browser DevTools) does not reset the question orders.
+
+### Team state when localStorage is full
+- [x] GameContext persists team state (names, points, jokers, score history, tally, current game) through `persist` / `unpersist` / `clearPersisted`. A write that throws never reaches React: a throw inside the reducer would unmount the whole tree.
+- [x] When a localStorage write fails (Firefox `QuotaExceededError` — Firefox shares one quota across all `localhost` ports —, Safari private mode, storage disabled), the value goes to the tab's `sessionStorage` under `ls-fallback:<key>` instead, which has its own limit. A later successful localStorage write of the key removes its fallback copy.
+- [x] Every GameContext read (`readPersisted`) prefers the `ls-fallback:` copy over localStorage, so a reload restores the latest state even when localStorage still holds an older value it could not overwrite.
+- [x] `unpersist` removes both copies; `clearPersisted` (admin "Alle LocalStorage-Daten löschen") clears localStorage and every `ls-fallback:` key of that tab, and nothing else in `sessionStorage`.
+- [x] A working fallback logs nothing. Only when the `sessionStorage` write fails as well does GameContext log one `console.warn` ("state is kept in memory only").
+- Limit: the fallback is per tab. It survives a reload, not closing the tab, and other tabs on the same device do not see it (the cross-tab `storage` event for the current game does not fire; the gamemaster gets it over the WebSocket anyway).
 
 ## State / data changes
 
@@ -65,7 +75,8 @@ When the Node server dies during a live show, it comes back by itself within abo
 - `SystemStatusResponse` gains `lastCrash: { at: string; reason: string } | null` (HTTP `GET /api/backend/system-status` and the `system-status` WS channel).
 - New server sidecar `.show-presence.json` → `{ activeShowId: string }` (gitignored).
 - New server log folder `logs/` (gitignored): `crash.log`, `last-crash.json`, `server-YYYY-MM-DD.log`.
-- `gamePlaythroughStore` entries gain `cursor: number`; the store gains `position: { gameIndex, gameId, phase } | null`, `resumeOffer: { gameIndex, gameId, phase, cursor: number | null, highWater } | null` and the deck session token. Persisted to `sessionStorage` (`show:playthrough`, with `session` + `resumeOffer`) and `localStorage` (`show:deckSession`) by the store itself — a utility module, not a component, like `saveQueue`. No `AppState` change: teams and points keep living in localStorage through the reducer.
+- `gamePlaythroughStore` entries gain `cursor: number`; the store gains `position: { gameIndex, gameId, phase } | null`, `resumeOffer: { gameIndex, gameId, phase, cursor: number | null, highWater } | null` and the deck session id. Persisted to `sessionStorage` (`show:playthrough`, with `session` + `resumeOffer`) by the store itself — a utility module, not a component, like `saveQueue`. No `AppState` change: teams and points keep living in localStorage through the reducer.
+- New server sidecar `.show-deck-session.json` → `{ id: string }` (gitignored); new route `POST /api/backend/deck-session/reset` → `{ id }`; new cached WebSocket channel `show-deck-session` (server → show, `{ id }`).
 - New gamemaster control id `resume-previous` (a `button` control in the landing phase; the command carries no value).
 
 ## UI behaviour

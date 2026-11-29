@@ -8,6 +8,7 @@ Give the gamemaster a **"Vollbild"** toggle button that appears whenever an imag
 - [ ] Pressing it opens a fullscreen overlay of the currently-shown media on the show; pressing it again closes it.
 - [ ] The button label/highlight reflects the live state: "Vollbild" when closed, "Vollbild schließen" (active/highlighted) when open. The state tracks the show across devices (a second GM sees the same state).
 - [ ] Clicking the media directly on the show still opens the same fullscreen overlay (unified — one overlay, two triggers).
+- [x] Only a click on the picture itself opens it. An `object-fit: contain` image whose box is larger than the picture (SVGs are stretched to `width: 100%`) does not open fullscreen on a click on the empty bars beside it, and shows the pointer cursor only over the picture — `paintedImageClickProps()` in `src/utils/paintedImageClick.ts`. A click on those bars advances the show like a click on the card (`useKeyboardNavigation` skips only clicks on the picture itself).
 - [ ] Closing the overlay on the show (click / Escape) resets the GM button back to "Vollbild".
 - [ ] Fullscreen closes automatically on any navigation/proceed — revealing the answer, advancing to the next question, or going back (via GM `nav-forward`/`nav-forward-long`/`nav-back`, on-screen click, or keyboard) — so the host never advances behind the overlay. It also closes when the registered media leaves the screen.
 - [ ] Videos open in the synced `VideoLightbox` (enlarged copy carries audio, source muted); images in the image `Lightbox` (cover-override applied).

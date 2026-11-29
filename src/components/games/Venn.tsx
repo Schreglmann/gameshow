@@ -13,6 +13,7 @@ import VennDiagram from '@/components/common/VennDiagram';
 import { VENN_MAX_SETS, VENN_MIN_SETS } from '@/utils/vennLayout';
 import { toMediaSrc } from '@/utils/assetUrl';
 import BaseGameWrapper from './BaseGameWrapper';
+import { paintedImageClickProps } from '@/utils/paintedImageClick';
 
 const PROMPT = 'Welcher Begriff passt in alle Kategorien?';
 
@@ -253,7 +254,7 @@ function VennInner({
               src={toMediaSrc(q.answerImage) ?? q.answerImage}
               alt=""
               className="quiz-image"
-              onClick={() => openLightbox({ type: 'image', src: q.answerImage! })}
+              {...paintedImageClickProps(() => openLightbox({ type: 'image', src: q.answerImage! }))}
             />
           )}
         </div>

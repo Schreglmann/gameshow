@@ -6,6 +6,12 @@ import { ThemeProvider } from '@/context/ThemeContext';
 import { GameProvider } from '@/context/GameContext';
 import AdminScreen from '@/components/screens/AdminScreen';
 
+// "Alles löschen" also starts a new deck session on the server (specs/crash-recovery.md).
+vi.mock('@/services/backendApi', async () => ({
+  ...(await vi.importActual<typeof import('@/services/backendApi')>('@/services/backendApi')),
+  resetDeckSession: vi.fn().mockResolvedValue({ id: 'deck-test' }),
+}));
+
 vi.mock('@/services/api', () => ({
   fetchSettings: vi.fn().mockResolvedValue({
     pointSystemEnabled: true,

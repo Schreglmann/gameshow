@@ -2,6 +2,7 @@ import { useState } from 'react';
 import type { GameFileSummary, GameType, GameshowConfig } from '@/types/config';
 import { computePlayerHistory, type PlayerHistoryEntry } from '@/utils/playerStats';
 import { GAME_TYPE_INFO } from '@/data/gameTypeInfo';
+import { openGame } from './openGame';
 
 interface Props {
   /** Registry id of the player; history is keyed by id. See specs/players.md. */
@@ -48,12 +49,8 @@ export default function PlayerStats({ playerId, playerName, games, gameshows, re
         .filter(g => g.entries.length > 0)
     : history.groups;
 
-  const openGame = (entry: PlayerHistoryEntry) => {
-    // Hash-driven nav: AdminScreen's hashchange listener switches to the Spiele
-    // tab and opens this game/instance. See AdminScreen.parseHash / syncFromHash.
-    window.location.hash = entry.instance
-      ? `games/${encodeURIComponent(entry.fileName)}/${encodeURIComponent(entry.instance)}`
-      : `games/${encodeURIComponent(entry.fileName)}`;
+  const openEntry = (entry: PlayerHistoryEntry) => {
+    openGame(entry.fileName, entry.instance || undefined);
     onNavigate?.();
   };
 
@@ -134,7 +131,7 @@ export default function PlayerStats({ playerId, playerName, games, gameshows, re
                           <button
                             type="button"
                             className="player-stats-entry-main is-link"
-                            onClick={() => openGame(e)}
+                            onClick={() => openEntry(e)}
                             title="Zum Spiel"
                           >
                             <span className="planning-title">{e.title}</span>

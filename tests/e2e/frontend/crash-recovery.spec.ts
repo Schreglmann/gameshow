@@ -2,7 +2,7 @@ import { test, expect, type Page } from '@playwright/test';
 import { isolateShowWsState, waitForGameReady } from '../_helpers/setup';
 
 // Spec: specs/crash-recovery.md — "Reload restarts the game", "Resume offer",
-// "Fresh question order after clearing localStorage".
+// "Fresh question order after \"Alle LocalStorage-Daten löschen\"".
 //
 // `GET /api/game/0` is mocked with a randomised simple-quiz so the test does not
 // depend on the (encrypted) active gameshow. With ten questions the chance that a
@@ -102,15 +102,20 @@ test.describe('Crash recovery — reload restarts the game', () => {
     await expect(page.getByTestId('resume-offer-hint')).toHaveCount(0, { timeout: 12_000 });
   });
 
-  test('clearing localStorage deals a new order', async ({ page }) => {
+  test('a new deck session (admin reset) deals a new order without an offer', async ({ page }) => {
     await page.goto('/show/game?index=0');
     await waitForGameReady(page);
     const seen = await playFirstQuestions(page, 4);
 
-    await page.evaluate(() => localStorage.clear());
+    // What the admin's "Alle LocalStorage-Daten löschen" does on the server.
+    const res = await page.request.post('/api/backend/deck-session/reset');
+    expect(res.ok()).toBe(true);
+    // The open show remounts the game at its title screen…
+    await expect(page.locator('#landingScreen')).toBeVisible();
+    await expect(page.getByTestId('resume-offer-hint')).toHaveCount(0);
+    // …and a reload does not bring the old deck or an offer back.
     await page.reload();
     await waitForGameReady(page);
-    await expect(page.locator('#landingScreen')).toBeVisible();
     await expect(page.getByTestId('resume-offer-hint')).toHaveCount(0);
     const fresh = await playFirstQuestions(page, 4);
     expect(fresh).not.toEqual(seen);

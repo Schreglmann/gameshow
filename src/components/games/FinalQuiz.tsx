@@ -13,6 +13,7 @@ import { teamDisplayOrder } from '@/utils/teamOrder';
 import BaseGameWrapper from './BaseGameWrapper';
 import { useFullscreen, useRegisterFullscreenMedia } from '@/context/FullscreenContext';
 import TeamDot from '@/components/common/TeamDot';
+import { paintedImageClickProps } from '@/utils/paintedImageClick';
 
 export default function FinalQuiz(props: GameComponentProps) {
   const config = props.config as FinalQuizConfig;
@@ -317,7 +318,7 @@ function FinalQuizInner({ questions, order, gameTitle, pointSystemEnabled, onGam
               alt=""
               className="quiz-image"
               style={{ cursor: 'pointer' }}
-              onClick={() => openFullscreen({ type: 'image', src: q.answerImage! })}
+              {...paintedImageClickProps(() => openFullscreen({ type: 'image', src: q.answerImage! }))}
             />
           )}
         </>

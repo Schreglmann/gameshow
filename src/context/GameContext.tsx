@@ -42,12 +42,16 @@ type JokerTeam = TeamKey;
 
 // ── Fail-safe localStorage writes ──
 // The reducer persists team state as it goes. A write can throw (Firefox
-// QuotaExceededError when the origin's quota is full or its storage is in a
-// broken state, Safari private mode, storage disabled) and a throw inside the
-// reducer unmounts the whole React tree — every zone renders an empty page. So
-// every write goes through these: the in-memory state stays authoritative and
-// the failure is logged once instead of crashing the show.
+// QuotaExceededError when the origin's quota is full — Firefox shares one quota
+// across all `localhost` ports —, Safari private mode, storage disabled) and a
+// throw inside the reducer unmounts the whole React tree — every zone renders an
+// empty page. So every write goes through these. A failed write falls back to
+// the tab's sessionStorage (its own limit), so a reload still restores the
+// state; only when that fails too is the state memory-only, logged once.
+// Reads go through `readPersisted`, which prefers the fallback copy.
+// See specs/crash-recovery.md ("Team state when localStorage is full").
 
+const FALLBACK_PREFIX = 'ls-fallback:';
 let storageWriteWarned = false;
 
 function warnStorageWrite(err: unknown): void {
@@ -56,16 +60,52 @@ function warnStorageWrite(err: unknown): void {
   console.warn('[GameContext] localStorage write failed — state is kept in memory only until storage works again.', err);
 }
 
+function fallbackStore(): Storage | null {
+  try { return typeof sessionStorage === 'undefined' ? null : sessionStorage; } catch { return null; }
+}
+
 function persist(key: string, value: string): void {
-  try { localStorage.setItem(key, value); } catch (err) { warnStorageWrite(err); }
+  try {
+    localStorage.setItem(key, value);
+    try { fallbackStore()?.removeItem(FALLBACK_PREFIX + key); } catch { /* ignore */ }
+  } catch (err) {
+    try {
+      const fb = fallbackStore();
+      if (!fb) throw err;
+      fb.setItem(FALLBACK_PREFIX + key, value);
+    } catch {
+      warnStorageWrite(err);
+    }
+  }
 }
 
 function unpersist(key: string): void {
+  try { fallbackStore()?.removeItem(FALLBACK_PREFIX + key); } catch { /* ignore */ }
   try { localStorage.removeItem(key); } catch (err) { warnStorageWrite(err); }
 }
 
 function clearPersisted(): void {
+  try {
+    const fb = fallbackStore();
+    if (fb) {
+      const keys: string[] = [];
+      for (let i = 0; i < fb.length; i++) {
+        const k = fb.key(i);
+        if (k?.startsWith(FALLBACK_PREFIX)) keys.push(k);
+      }
+      for (const k of keys) fb.removeItem(k);
+    }
+  } catch { /* ignore */ }
   try { localStorage.clear(); } catch (err) { warnStorageWrite(err); }
+}
+
+/** The persisted value of `key`: the sessionStorage fallback copy if there is one, else localStorage. */
+function readPersisted(key: string): string | null {
+  try {
+    const fallback = fallbackStore()?.getItem(FALLBACK_PREFIX + key);
+    if (fallback !== null && fallback !== undefined) return fallback;
+  } catch { /* ignore */ }
+  return localStorage.getItem(key);
 }
 
 /**
@@ -79,7 +119,7 @@ function hasField(payload: object, key: string): boolean {
 
 function readJokerArray(key: string): string[] {
   try {
-    const raw = localStorage.getItem(key);
+    const raw = readPersisted(key);
     if (!raw) return [];
     const parsed = JSON.parse(raw);
     return Array.isArray(parsed) ? parsed.filter(x => typeof x === 'string') : [];
@@ -111,7 +151,7 @@ function anyRoster(teams: Partial<Record<TeamKey, unknown>>): boolean {
  * roster non-empty" keeps a running show visible after the update.
  */
 function readTeamsRevealed(teams: TeamState): boolean {
-  const raw = localStorage.getItem(TEAMS_REVEALED_KEY);
+  const raw = readPersisted(TEAMS_REVEALED_KEY);
   if (raw === 'true') return true;
   if (raw === 'false') return false;
   return anyRoster(teams);
@@ -124,7 +164,7 @@ function readTeamsRevealed(teams: TeamState): boolean {
  */
 function readRoster(key: string): RosterPlayer[] {
   try {
-    const raw = localStorage.getItem(key);
+    const raw = readPersisted(key);
     if (!raw) return [];
     return normalizeRoster(JSON.parse(raw));
   } catch {
@@ -140,7 +180,7 @@ function readRoster(key: string): RosterPlayer[] {
  */
 function readPoints(key: string): number {
   try {
-    const parsed = parseInt(localStorage.getItem(key) || '0', 10);
+    const parsed = parseInt(readPersisted(key) || '0', 10);
     return Number.isFinite(parsed) && parsed > 0 ? parsed : 0;
   } catch {
     return 0;
@@ -150,7 +190,7 @@ function readPoints(key: string): number {
 /** Read an optional team name from localStorage; blank → undefined. */
 function readTeamName(key: string): string | undefined {
   try {
-    const raw = localStorage.getItem(key);
+    const raw = readPersisted(key);
     return raw && raw.trim() ? raw : undefined;
   } catch {
     return undefined;
@@ -175,7 +215,7 @@ const CURRENT_GAME_KEY = 'currentGame';
 
 function readCurrentGame(): CurrentGame | null {
   try {
-    const raw = localStorage.getItem(CURRENT_GAME_KEY);
+    const raw = readPersisted(CURRENT_GAME_KEY);
     if (!raw) return null;
     const parsed = JSON.parse(raw);
     if (!parsed || typeof parsed !== 'object') return null;
@@ -232,7 +272,7 @@ function normalizeCorrectAnswersMap(value: unknown): CorrectAnswersMap {
 
 function readCorrectAnswersMap(): CorrectAnswersMap {
   try {
-    const raw = localStorage.getItem(CORRECT_ANSWERS_KEY);
+    const raw = readPersisted(CORRECT_ANSWERS_KEY);
     if (!raw) return {};
     return normalizeCorrectAnswersMap(JSON.parse(raw));
   } catch {
@@ -261,7 +301,7 @@ const TALLY_REV_STORAGE_KEY = 'questionTallyRev';
 
 function readTallyRev(): number {
   try {
-    const raw = parseInt(localStorage.getItem(TALLY_REV_STORAGE_KEY) || '0', 10);
+    const raw = parseInt(readPersisted(TALLY_REV_STORAGE_KEY) || '0', 10);
     return Number.isFinite(raw) && raw > 0 ? raw : 0;
   } catch {
     return 0;
@@ -346,7 +386,7 @@ function normalizeScoreHistory(value: unknown): ScoreLogEntry[] {
 
 function readScoreHistory(): ScoreLogEntry[] {
   try {
-    const raw = localStorage.getItem(SCORE_HISTORY_KEY);
+    const raw = readPersisted(SCORE_HISTORY_KEY);
     if (!raw) return [];
     return normalizeScoreHistory(JSON.parse(raw));
   } catch {
@@ -375,7 +415,7 @@ function normalizeDoubleNextGame(value: unknown): JokerTeam | null {
 
 function readDoubleNextGame(): JokerTeam | null {
   try {
-    return normalizeDoubleNextGame(localStorage.getItem(DOUBLE_NEXT_GAME_KEY));
+    return normalizeDoubleNextGame(readPersisted(DOUBLE_NEXT_GAME_KEY));
   } catch {
     return null;
   }
@@ -404,7 +444,7 @@ const TEAM_STATE_REV_KEY = 'teamStateRev';
 
 function readTeamStateRev(): number {
   try {
-    const raw = parseInt(localStorage.getItem(TEAM_STATE_REV_KEY) || '0', 10);
+    const raw = parseInt(readPersisted(TEAM_STATE_REV_KEY) || '0', 10);
     return Number.isFinite(raw) && raw > 0 ? raw : 0;
   } catch {
     return 0;
@@ -535,10 +575,10 @@ function captureColdStartFlags(): void {
       // teamN keys at all, so without these it looked "cold" on EVERY
       // load and dropped the first inbound carrying the live score.
       ALL_TEAM_KEYS.every(k =>
-        localStorage.getItem(k) === null && localStorage.getItem(`${k}Points`) === null) &&
-      localStorage.getItem(SCORE_HISTORY_KEY) === null &&
-      localStorage.getItem(DOUBLE_NEXT_GAME_KEY) === null;
-    coldStartEmptyCorrect = localStorage.getItem(CORRECT_ANSWERS_KEY) === null;
+        readPersisted(k) === null && readPersisted(`${k}Points`) === null) &&
+      readPersisted(SCORE_HISTORY_KEY) === null &&
+      readPersisted(DOUBLE_NEXT_GAME_KEY) === null;
+    coldStartEmptyCorrect = readPersisted(CORRECT_ANSWERS_KEY) === null;
   } catch {
     /* no localStorage (SSR/test) — leave flags false */
   }
@@ -588,7 +628,7 @@ function readTeams(): TeamState {
     ...emptyTeams(),
     scoreHistory: readScoreHistory(),
     doubleNextGame: readDoubleNextGame(),
-    orderSwapped: localStorage.getItem('teamOrderSwapped') === 'true',
+    orderSwapped: readPersisted('teamOrderSwapped') === 'true',
     rev: readTeamStateRev(),
   };
   for (const key of ALL_TEAM_KEYS) {

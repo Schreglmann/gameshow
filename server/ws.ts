@@ -33,6 +33,9 @@
  *   gm-presence                 — server → all clients ({ connected: boolean }); cached last-value
  *   show-hold                   — gamemaster → show ({ active, message? }); panic/pause hold overlay; cached last-value
  *   show-controls-hidden        — gamemaster → show ({ hidden }); hide the show's own control buttons; cached last-value
+ *   show-deck-session           — server → all clients ({ id }); the show deals new question orders
+ *                                 when it changes (admin "Alle LocalStorage-Daten löschen"); cached
+ *                                 last-value. See specs/crash-recovery.md.
  *   content-changed             — server → all clients; file watcher fired (config/theme/games changed on disk) or a film stripe finished (filmStripes); NOT cached
  *
  * Client→server meta messages (not channels — ride on the same socket):
@@ -77,6 +80,7 @@ export type WsChannel =
   | 'gm-presence'
   | 'show-hold'
   | 'show-controls-hidden'
+  | 'show-deck-session'
   | 'content-changed';
 
 // Client→server control messages (not WsChannels — these are meta messages on the same socket).
@@ -105,6 +109,7 @@ const CACHED_CHANNELS: ReadonlySet<WsChannel> = new Set<WsChannel>([
   'gm-presence',
   'show-hold',
   'show-controls-hidden',
+  'show-deck-session',
 ]);
 
 // Cached channels on which an identical re-broadcast is a pure echo and is
@@ -342,6 +347,16 @@ export function wsClientCount(): number {
 
 /** Broadcast to all connected clients (immediate). */
 export function broadcast(channel: WsChannel, data: unknown): void {
+  if (clients.size === 0) return;
+  send(clients, channel, data);
+}
+
+/**
+ * Sets the server-side last value of a cached channel and sends it to every
+ * connected client. Late joiners get it from the cache on connect.
+ */
+export function broadcastCached(channel: WsChannel, data: unknown): void {
+  channelCache.set(channel, data);
   if (clients.size === 0) return;
   send(clients, channel, data);
 }

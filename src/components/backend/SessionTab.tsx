@@ -7,6 +7,7 @@ import { ALL_TEAM_KEYS, teamKeys, teamNumber, teamPoints, teamRoster, type TeamK
 import type { RosterPlayer, TeamState } from '@/types/game';
 import { fullName, knownPlayers, parsePlayerList, rosterSignature, samePlayer } from '@/utils/playerNames';
 import StatusMessage from './StatusMessage';
+import { resetDeckSession } from '@/services/backendApi';
 import { useConfirm } from './ConfirmContext';
 import TeamDot from '@/components/common/TeamDot';
 
@@ -161,7 +162,15 @@ export default function SessionTab() {
     dispatch({ type: 'CLEAR_ALL' });
     setEdits({});
     setShowStorage(false);
-    showMsg('success', '🗑️ Alle LocalStorage-Daten wurden gelöscht!');
+    // New question orders on every show tab — done on the server, because a
+    // show's own localStorage can be full and then cannot record the clear.
+    // See specs/crash-recovery.md.
+    try {
+      await resetDeckSession();
+      showMsg('success', '🗑️ Alle LocalStorage-Daten wurden gelöscht! Die Fragen werden neu gemischt.');
+    } catch {
+      showMsg('error', '🗑️ LocalStorage gelöscht, aber die Fragenreihenfolge konnte nicht zurückgesetzt werden (Server nicht erreichbar).');
+    }
   };
 
   return (

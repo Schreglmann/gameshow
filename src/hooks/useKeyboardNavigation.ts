@@ -1,4 +1,5 @@
 import { useEffect, useCallback } from 'react';
+import { isOnPaintedImage } from '@/utils/paintedImageClick';
 
 interface KeyboardNavigationOptions {
   onNext: () => void;
@@ -54,11 +55,15 @@ export function useKeyboardNavigation({
         target.closest('[role="button"]') ||
         target.closest('.music-controls') ||
         target.closest('.bandle-player') ||
-        target.closest('#imageLightbox') ||
-        target.closest('img')
+        target.closest('#imageLightbox')
       ) {
         return;
       }
+      // A click on a picture belongs to the picture (it opens fullscreen). The
+      // empty bars of a letterboxed `object-fit: contain` image are part of the
+      // <img> box but not of the picture, so they advance like the card does.
+      const img = target.closest('img');
+      if (img && isOnPaintedImage(img, e.clientX, e.clientY)) return;
       onNext();
     },
     [onNext, enabled]

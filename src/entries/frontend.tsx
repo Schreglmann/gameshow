@@ -18,7 +18,8 @@ import SummaryScreen from '@/components/screens/SummaryScreen';
 import InactiveShowOverlay from '@/components/common/InactiveShowOverlay';
 import ShowHoldOverlay from '@/components/common/ShowHoldOverlay';
 import ConnectionDot from '@/components/common/ConnectionDot';
-import { clearBootResume, clearResumeOffer } from '@/utils/gamePlaythroughStore';
+import { applyDeckSession, clearBootResume, clearResumeOffer } from '@/utils/gamePlaythroughStore';
+import { useWsChannel } from '@/services/useBackendSocket';
 import { useShowPresence } from '@/hooks/useShowPresence';
 import { lazyWithRetry } from '@/utils/lazyWithRetry';
 import { installHpFlyers } from '@/utils/hpFlyers';
@@ -88,6 +89,12 @@ function AppContent() {
   // The GM's "Show-Buttons ausblenden" toggle. The theme showcase keeps every
   // button. See specs/gamemaster-hide-show-controls.md.
   useShowControlsHidden(location.pathname !== '/theme-showcase');
+
+  // A new deck session from the server (admin "Alle LocalStorage-Daten löschen")
+  // drops every stored question order. See specs/crash-recovery.md.
+  useWsChannel<{ id?: string } | null>('show-deck-session', (data) => {
+    if (typeof data?.id === 'string') applyDeckSession(data.id);
+  });
 
   // The "Zurück zu Frage N" offer after a reload belongs to the game the reload
   // happened on (specs/crash-recovery.md). Leaving the game flow (start page,

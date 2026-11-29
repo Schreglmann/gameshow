@@ -103,6 +103,7 @@ A replacement admin PWA must implement the full `/api/backend/*` surface listed 
 | `GET` | `/api/backend/cache-status` | Missing segment caches for a gameshow. |
 | `POST` | `/api/backend/cache-warm-all` | Warm every missing cache. SSE. |
 | `POST` | `/api/backend/cache-warm-all/cancel` | Cancel the run. |
+| `POST` | `/api/backend/deck-session/reset` | New deck session: every show tab deals new question orders. The Session tab's "Alle LocalStorage-Daten löschen" calls it after clearing localStorage. |
 | `POST` | `/api/backend/caches/clear` | Wipe SDR + compressed + HDR. |
 
 ### YouTube download

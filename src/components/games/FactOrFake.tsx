@@ -8,6 +8,7 @@ import { useQuizAutoScroll } from '@/hooks/useQuizAutoScroll';
 import { toMediaSrc } from '@/utils/assetUrl';
 import BaseGameWrapper from './BaseGameWrapper';
 import { useFullscreen, useRegisterFullscreenMedia } from '@/context/FullscreenContext';
+import { paintedImageClickProps } from '@/utils/paintedImageClick';
 
 export default function FactOrFake(props: GameComponentProps) {
   const config = props.config as FactOrFakeConfig;
@@ -148,7 +149,7 @@ function FactOrFakeInner({ questions, order, gameTitle, onGameComplete, setNavHa
           src={toMediaSrc(q.questionImage)}
           alt=""
           style={{ cursor: 'pointer' }}
-          onClick={() => openFullscreen({ type: 'image', src: q.questionImage! })}
+          {...paintedImageClickProps(() => openFullscreen({ type: 'image', src: q.questionImage! }))}
         />
       )}
 
@@ -169,7 +170,7 @@ function FactOrFakeInner({ questions, order, gameTitle, onGameComplete, setNavHa
               src={toMediaSrc(q.answerImage)}
               alt=""
               style={{ cursor: 'pointer' }}
-              onClick={() => openFullscreen({ type: 'image', src: q.answerImage! })}
+              {...paintedImageClickProps(() => openFullscreen({ type: 'image', src: q.answerImage! }))}
             />
           )}
         </div>

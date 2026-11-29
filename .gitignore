@@ -87,3 +87,4 @@ logs/
 # Which show tab owns the main-show slot, persisted across server restarts
 # (server/ws.ts). Machine-local runtime state. See specs/crash-recovery.md.
 .show-presence.json
+.show-deck-session.json

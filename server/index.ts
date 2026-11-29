@@ -52,7 +52,8 @@ import {
   selectPrerenderedFile,
   selectPrerenderedSlot,
 } from './random-frame-prerender.js';
-import { setupWebSocket, broadcast, broadcastThrottled } from './ws.js';
+import { setupWebSocket, broadcast, broadcastThrottled, broadcastCached } from './ws.js';
+import { ensureDeckSession, resetDeckSession } from './deck-session.js';
 import { startContentWatch } from './content-watch.js';
 import { gameCreatedTimes } from './game-created-at.js';
 import { isGitCryptBlob, loadConfigWithFallback, ensureConfigFile, DEFAULT_GLOBAL_RULES } from './clean-install.js';
@@ -6338,6 +6339,17 @@ function getCacheDirStats(): { sdr: { count: number; totalSizeBytes: number; fil
 // POST /api/backend/caches/clear — wipe SDR + compressed segment caches (local + NAS mirror)
 // and the HDR metadata cache (in-memory Map + hdr.json). Skips .tmp (active encodes) and
 // dotfiles. Caches regenerate on demand, so this is non-destructive beyond one-time latency.
+const DECK_SESSION_FILE = path.join(ROOT_DIR, '.show-deck-session.json');
+
+// New deck session: every show tab drops its question orders and the
+// "Zurück zu Frage N" offer and deals new ones. Called by the admin's
+// "Alle LocalStorage-Daten löschen" button. See specs/crash-recovery.md.
+app.post('/api/backend/deck-session/reset', (_req, res) => {
+  const id = resetDeckSession(DECK_SESSION_FILE);
+  broadcastCached('show-deck-session', { id });
+  res.json({ id });
+});
+
 app.post('/api/backend/caches/clear', (_req, res) => {
   const cleared = { sdr: 0, compressed: 0, hdr: 0 };
   // Local cache only, synchronously: fast local disk, and the count we report.
@@ -9914,6 +9926,8 @@ setupWebSocket(httpServer, {
   buildSystemStatus: buildSystemStatusPayload,
   getAssetStorage: () => ({ mode: 'local', path: LOCAL_ASSETS_BASE, nasMounted: isNasMounted() }),
 });
+// The show deals new question orders whenever this id changes. See specs/crash-recovery.md.
+broadcastCached('show-deck-session', { id: ensureDeckSession(DECK_SESSION_FILE) });
 
 // ── Live content reload ──
 // Watch config.json / theme-settings.json / games/*.json and push a

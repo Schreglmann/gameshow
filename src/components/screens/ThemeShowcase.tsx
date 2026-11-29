@@ -2800,6 +2800,29 @@ function AdminShowcase() {
         </div>
       </Section>
 
+      {/* Gameshow game picker: each entry selects the game, its ↗ opens it in the
+          editor on the instance the row would use. See specs/admin-gameshows-tab.md. */}
+      <Section title="Spiel-Auswahl (Gameshow)">
+        <div className="game-combobox" style={{ maxWidth: 360 }}>
+          <input className="be-input" defaultValue="Allg" readOnly />
+          <div className="game-combobox-dropdown" style={{ position: 'static', marginTop: 4 }}>
+            {[
+              { title: 'Allgemeinwissen', file: 'allgemeinwissen', inst: 'v1', cls: 'selected' },
+              { title: 'Allgemeinwissen Kinder', file: 'allgemeinwissen-kinder', inst: 'v2', cls: 'highlighted' },
+              { title: 'Allgemeinbildung Bilder', file: 'allgemeinbildung-bilder', inst: '', cls: '' },
+            ].map(g => (
+              <div key={g.file} className={`game-combobox-row ${g.cls}`}>
+                <button type="button" className="game-combobox-item">
+                  <span className="game-combobox-title">{g.title}</span>
+                  <span className="game-combobox-file">{g.file}</span>
+                </button>
+                <a className="game-combobox-open" href="#" onClick={e => e.preventDefault()} title={`„${g.title}${g.inst ? ` (${g.inst})` : ''}“ im Editor öffnen`}>↗</a>
+              </div>
+            ))}
+          </div>
+        </div>
+      </Section>
+
       {/* The Spieler tab: whole names, read-only; editing happens in the popup below. */}
       <Section title="Spieler-Tab (Registry)">
         <div className="backend-card" style={{ margin: 0 }}>

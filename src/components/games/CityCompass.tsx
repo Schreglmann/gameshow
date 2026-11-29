@@ -12,6 +12,7 @@ import CompassRose from '@/components/common/CompassRose';
 import { formatDistanceKm, haversineKm } from '@/utils/cityCompass';
 import { toMediaSrc } from '@/utils/assetUrl';
 import BaseGameWrapper from './BaseGameWrapper';
+import { paintedImageClickProps } from '@/utils/paintedImageClick';
 
 const DEFAULT_PROMPT = 'Welche Stadt liegt im Zentrum?';
 /**
@@ -223,7 +224,7 @@ function CityCompassInner({
               src={toMediaSrc(q.answerImage) ?? q.answerImage}
               alt=""
               className="quiz-image"
-              onClick={() => openLightbox({ type: 'image', src: q.answerImage! })}
+              {...paintedImageClickProps(() => openLightbox({ type: 'image', src: q.answerImage! }))}
             />
           )}
         </div>

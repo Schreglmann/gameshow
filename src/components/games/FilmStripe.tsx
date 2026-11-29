@@ -14,6 +14,7 @@ import FilmStripeStagePreview from '@/components/common/FilmStripeStagePreview';
 import { useGmConnected } from '@/hooks/useGmConnected';
 import { toMediaSrc } from '@/utils/assetUrl';
 import BaseGameWrapper from './BaseGameWrapper';
+import { paintedImageClickProps } from '@/utils/paintedImageClick';
 
 const DEFAULT_PROMPT = 'Welcher Film ist das?';
 /** Bottom edge of the show's sticky header — the large hover preview opens below it. */
@@ -249,7 +250,7 @@ function FilmStripeInner({
               src={toMediaSrc(q.answerImage) ?? q.answerImage}
               alt=""
               className="quiz-image"
-              onClick={() => openLightbox({ type: 'image', src: q.answerImage! })}
+              {...paintedImageClickProps(() => openLightbox({ type: 'image', src: q.answerImage! }))}
             />
           )}
         </div>

@@ -33,6 +33,7 @@ type WsChannel =
   | 'gm-presence'
   | 'show-hold'
   | 'show-controls-hidden'
+  | 'show-deck-session'
   | 'content-changed';
 
 type Listener = (data: unknown) => void;

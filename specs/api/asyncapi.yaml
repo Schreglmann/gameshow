@@ -17,7 +17,7 @@ info:
     **Cached channels.** The server holds the last value of select channels
     (`gamemaster-answer`, `gamemaster-controls`, `gamemaster-team-state-v3`,
     `gamemaster-question-tally`, `music-state`, `gm-presence`, `show-hold`,
-    `show-controls-hidden`) and sends the cached value to every newly connected
+    `show-controls-hidden`, `show-deck-session`) and sends the cached value to every newly connected
     client in the initial-state burst.
 
     **Client-writable channels** (server re-broadcasts to all OTHER clients,
@@ -220,6 +220,20 @@ channels:
       initial-state burst carried none (server restart). Zone: shared
       (gamemaster writes, show applies). See
       specs/gamemaster-hide-show-controls.md.
+
+  show-deck-session:
+    address: show-deck-session
+    messages:
+      showDeckSession:
+        $ref: "#/components/messages/ShowDeckSessionMessage"
+    description: |
+      Server→all clients. `{ id }` — the deck session id. The show deals new
+      question orders whenever it changes: a tab holding another id drops its
+      stored orders and its "Zurück zu Frage N" offer; a tab without one adopts
+      it. Seeded from `.show-deck-session.json` at boot, replaced by
+      `POST /api/backend/deck-session/reset` (admin "Alle LocalStorage-Daten
+      löschen"). Server-push only, cached last-value. Zone: frontend. See
+      specs/crash-recovery.md.
 
   content-changed:
     address: content-changed
@@ -555,6 +569,13 @@ operations:
     messages:
       - $ref: "#/channels/show-controls-hidden/messages/showControlsHidden"
 
+  receiveShowDeckSession:
+    action: receive
+    channel: { $ref: "#/channels/show-deck-session" }
+    summary: Show PWA deals new question orders when the deck session id changes.
+    messages:
+      - $ref: "#/channels/show-deck-session/messages/showDeckSession"
+
 components:
   messages:
 
@@ -805,6 +826,13 @@ components:
       contentType: application/json
       payload:
         $ref: "#/components/schemas/ShowControlsHiddenState"
+
+    ShowDeckSessionMessage:
+      name: showDeckSession
+      title: The deck session id the show's question orders belong to
+      contentType: application/json
+      payload:
+        $ref: "#/components/schemas/ShowDeckSessionState"
 
   schemas:
 
@@ -1260,6 +1288,12 @@ components:
       properties:
         active: { type: boolean, description: "True while the panic/pause hold overlay covers the projector." }
         message: { type: string, description: "Optional custom German message shown under the title." }
+
+    ShowDeckSessionState:
+      type: object
+      required: [id]
+      properties:
+        id: { type: string, description: "Deck session id. A change means: deal new question orders." }
 
     ShowControlsHiddenState:
       type: object

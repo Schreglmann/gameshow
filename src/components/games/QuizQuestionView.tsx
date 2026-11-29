@@ -4,6 +4,7 @@ import { useCoverUrl } from '@/context/AudioCoverMetaContext';
 import RetryImage from '@/components/common/RetryImage';
 import { useFullscreen, useRegisterFullscreenMedia } from '@/context/FullscreenContext';
 import { scrollToCardBottom } from '@/utils/scrollToCardAnchor';
+import { paintedImageClickProps } from '@/utils/paintedImageClick';
 
 interface Props {
   question: SimpleQuizQuestion;
@@ -143,7 +144,7 @@ export default function QuizQuestionView({
             src={coverUrl(shown) ?? shown!}
             alt=""
             className="quiz-image"
-            onClick={() => openLightbox({ type: 'image', src: shown! })}
+            {...paintedImageClickProps(() => openLightbox({ type: 'image', src: shown! }))}
             onFinalFailure={onAssetFailure}
           />
         );
@@ -171,7 +172,7 @@ export default function QuizQuestionView({
                   src={coverUrl(q.answerImage) ?? q.answerImage}
                   alt=""
                   className="quiz-image"
-                  onClick={() => openLightbox({ type: 'image', src: q.answerImage! })}
+                  {...paintedImageClickProps(() => openLightbox({ type: 'image', src: q.answerImage! }))}
                   onLoad={scrollToCardBottom}
                   onFinalFailure={onAssetFailure}
                 />
@@ -184,7 +185,7 @@ export default function QuizQuestionView({
               src={coverUrl(q.answerImage) ?? q.answerImage}
               alt=""
               className="quiz-image"
-              onClick={() => openLightbox({ type: 'image', src: q.answerImage! })}
+              {...paintedImageClickProps(() => openLightbox({ type: 'image', src: q.answerImage! }))}
               onLoad={scrollToCardBottom}
               onFinalFailure={onAssetFailure}
             />

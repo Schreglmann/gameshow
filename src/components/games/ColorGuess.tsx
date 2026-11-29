@@ -9,6 +9,7 @@ import { useQuizAutoScroll } from '@/hooks/useQuizAutoScroll';
 import { scrollToCardBottom } from '@/utils/scrollToCardAnchor';
 import BaseGameWrapper from './BaseGameWrapper';
 import { useFullscreen, useRegisterFullscreenMedia } from '@/context/FullscreenContext';
+import { paintedImageClickProps } from '@/utils/paintedImageClick';
 
 // ── Pie geometry ──
 
@@ -336,7 +337,7 @@ function ColorGuessInner({
             src={toMediaSrc(q.image)}
             alt={q.answer}
             className="quiz-image"
-            onClick={() => openLightbox({ type: 'image', src: q.image })}
+            {...paintedImageClickProps(() => openLightbox({ type: 'image', src: q.image }))}
             onLoad={scrollToCardBottom}
           />
         </div>

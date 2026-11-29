@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { render, screen, waitFor, fireEvent } from '@testing-library/react';
+import { render, screen, waitFor, fireEvent, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { ThemeProvider } from '@/context/ThemeContext';
 import GameshowEditor from '@/components/backend/GameshowEditor';
@@ -356,6 +356,80 @@ describe('GameshowEditor', () => {
   });
 
   // ── Players combobox (registry ids) — see specs/players.md ────────────────
+
+  describe('↗ editor links in the game dropdowns', () => {
+    const linkGames: GameFileSummary[] = [
+      { fileName: 'quiz-1', type: 'simple-quiz', title: 'Quiz 1', instances: ['v1', 'v2'], isSingleInstance: false },
+      { fileName: 'quiz-2', type: 'simple-quiz', title: 'Quiz 2', instances: ['v2', 'v5'], isSingleInstance: false },
+      // No v2; template and the disabled v0 are skipped, so the first enabled instance is v1.
+      { fileName: 'quiz-3', type: 'simple-quiz', title: 'Quiz 3', instances: ['template', 'v0', 'v1', 'v3'], disabledInstances: ['v0'], isSingleInstance: false },
+      { fileName: 'audio-game', type: 'audio-guess', title: 'Audio Game', instances: [], isSingleInstance: true },
+    ];
+    // Scoped to the open dropdown — the row's own ↗ carries the same name.
+    const link = (name: string) =>
+      within(document.querySelector<HTMLElement>('.game-combobox-dropdown')!).getByRole('link', { name: `„${name}“ im Editor öffnen` });
+
+    beforeEach(() => {
+      mockFetchGames.mockResolvedValue(linkGames);
+      window.location.hash = '';
+    });
+
+    it('links every game in a row dropdown to the instance the row would use', async () => {
+      const user = userEvent.setup();
+      renderEditor({ gameshow: { name: 'Show', gameOrder: ['quiz-1/v2'] } });
+      await user.click(await screen.findByDisplayValue('Quiz 1'));
+      // The row's own game → the row's instance.
+      expect(link('Quiz 1 (v2)')).toHaveAttribute('href', '#games/quiz-1/v2');
+      // Another game that has the row's instance → that instance.
+      expect(link('Quiz 2 (v2)')).toHaveAttribute('href', '#games/quiz-2/v2');
+      // Another game without it → its first enabled instance.
+      expect(link('Quiz 3 (v1)')).toHaveAttribute('href', '#games/quiz-3/v1');
+      // Single-instance game → no instance part.
+      expect(link('Audio Game')).toHaveAttribute('href', '#games/audio-game');
+    });
+
+    it('links every game in the "Spiel hinzufügen…" picker to its first enabled instance', async () => {
+      const user = userEvent.setup();
+      renderEditor({ gameshow: { name: 'Show', gameOrder: [] } });
+      await waitFor(() => expect(mockFetchGames).toHaveBeenCalled());
+      await user.click(screen.getByPlaceholderText('Spiel hinzufügen...'));
+      await screen.findByText('Quiz 1');
+      expect(link('Quiz 1 (v1)')).toHaveAttribute('href', '#games/quiz-1/v1');
+      expect(link('Quiz 2 (v2)')).toHaveAttribute('href', '#games/quiz-2/v2');
+      expect(link('Quiz 3 (v1)')).toHaveAttribute('href', '#games/quiz-3/v1');
+      expect(link('Audio Game')).toHaveAttribute('href', '#games/audio-game');
+    });
+
+    it('links every entry in the version dropdown to that instance', async () => {
+      const user = userEvent.setup();
+      renderEditor({ gameshow: { name: 'Show', gameOrder: ['quiz-1/v2'] } });
+      await user.click(await screen.findByDisplayValue('v2'));
+      expect(link('Quiz 1 (v1)')).toHaveAttribute('href', '#games/quiz-1/v1');
+      expect(link('Quiz 1 (v2)')).toHaveAttribute('href', '#games/quiz-1/v2');
+    });
+
+    it('puts a ↗ on every row that opens its game on the row\'s instance', async () => {
+      renderEditor({ gameshow: { name: 'Show', gameOrder: ['quiz-1/v2', 'quiz-3/', 'audio-game'] } });
+      await screen.findByDisplayValue('Quiz 1');
+      const rowLinks = document.querySelectorAll('.be-list-row .gs-row-open');
+      expect([...rowLinks].map(a => a.getAttribute('href'))).toEqual([
+        '#games/quiz-1/v2',
+        // No instance picked yet → the first enabled one.
+        '#games/quiz-3/v1',
+        '#games/audio-game',
+      ]);
+    });
+
+    it('navigates without changing the row', async () => {
+      const onChange = vi.fn();
+      const user = userEvent.setup();
+      renderEditor({ gameshow: { name: 'Show', gameOrder: ['quiz-1/v2'] }, onChange });
+      await user.click(await screen.findByDisplayValue('Quiz 1'));
+      await user.click(link('Quiz 3 (v1)'));
+      expect(window.location.hash).toBe('#games/quiz-3/v1');
+      expect(onChange).not.toHaveBeenCalled();
+    });
+  });
 
   describe('players combobox', () => {
     const registry = [

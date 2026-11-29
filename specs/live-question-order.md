@@ -126,7 +126,7 @@ The first deal uses the same PRNG, the same Fisher–Yates loop and the same lis
 Widened from `Map<gameId, seed>` to `Map<gameId, { seed, order, highWater }>`. Storing the
 **order** — not just the seed — is what makes the guarantee survive a *length* change. It is
 written through to the tab's `sessionStorage`, so a reload of the show keeps the deck until the
-show's `localStorage` is cleared (see [crash-recovery.md](crash-recovery.md)). `tests/setup.ts` clears it before every test, modelling a
+admin starts a new deck session (see [crash-recovery.md](crash-recovery.md)). `tests/setup.ts` clears it before every test, modelling a
 fresh tab.
 
 `highWater` is the furthest play index the show reached; back-review resumes at
@@ -210,4 +210,4 @@ all: a deleted question simply never comes up again, and an added one queues at 
   new mode applies from the next reconcile.
 - The order lives in the tab's `sessionStorage`. A new tab (or a closed tab without the browser's session restore) deals a new deck.
 - A reload keeps the deck but resets the current game's cursor and high-water mark, so the game starts again from its first question; the "Zurück zu Frage N" offer restores both (see [crash-recovery.md](crash-recovery.md)).
-- Clearing the show's `localStorage` removes the deck session token (`show:deckSession`); the next reload, or the next game change, deals new orders.
+- The admin's "Alle LocalStorage-Daten löschen" starts a new server deck session; every show tab then drops its decks and deals new orders (see [crash-recovery.md](crash-recovery.md)).

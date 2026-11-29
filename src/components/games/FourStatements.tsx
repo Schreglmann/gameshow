@@ -16,6 +16,7 @@ import { scrollToCardBottom } from '@/utils/scrollToCardAnchor';
 import BaseGameWrapper from './BaseGameWrapper';
 import { useFullscreen, useRegisterFullscreenMedia } from '@/context/FullscreenContext';
 import { useCoverUrl } from '@/context/AudioCoverMetaContext';
+import { paintedImageClickProps } from '@/utils/paintedImageClick';
 
 export default function FourStatements(props: GameComponentProps) {
   const config = props.config as FourStatementsConfig;
@@ -404,7 +405,7 @@ function CluesInner({ questions, order, resumeAtEnd, gameTitle, answerAudioRef, 
               alt=""
               className="quiz-image"
               style={{ marginTop: 'clamp(10px, 2vw, 16px)', cursor: 'pointer' }}
-              onClick={() => openFullscreen({ type: 'image', src: q.answerImage! })}
+              {...paintedImageClickProps(() => openFullscreen({ type: 'image', src: q.answerImage! }))}
               onLoad={scrollToCardBottom}
             />
           )}

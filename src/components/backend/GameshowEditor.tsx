@@ -13,6 +13,7 @@ import { useTheme } from '@/context/ThemeContext';
 import { useConfirm } from './ConfirmContext';
 import { OVERLAP_BADGE, OVERLAP_BADGE_GAME, OVERLAP_ORDER, gameRefs } from './overlapBadges';
 import { openPlayer } from './openPlayer';
+import { gameEditorHash } from './openGame';
 import { adminLabel, fullName, nameKey, normalizePlayerName, playerMatchesQuery } from '@/utils/playerNames';
 import { playerById, playerLabel, playerShortLabels } from '@/utils/playerRegistry';
 import {
@@ -42,6 +43,20 @@ const PlayerRegistryContext = createContext<ReadonlyMap<string, Player>>(new Map
 function enabledInstances(g: GameFileSummary): string[] {
   const disabled = g.disabledInstances ?? [];
   return g.instances.filter(i => i !== 'template' && !disabled.includes(i));
+}
+
+/**
+ * The instance a gameOrder row gets when its game is switched to `g`: the row's
+ * current instance if `g` has it, else `g`'s only enabled instance, else none
+ * (the operator picks one). Shared by the pick and the row's ↗ editor links so
+ * both point at the same instance.
+ */
+function rowInstanceFor(g: GameFileSummary, currentInstance: string): string {
+  if (g.isSingleInstance) return '';
+  const instances = enabledInstances(g);
+  return instances.includes(currentInstance) ? currentInstance
+    : instances.length === 1 ? instances[0]!
+    : '';
 }
 
 /**
@@ -288,9 +303,30 @@ interface ComboboxProps {
   onChange: (fileName: string) => void;
   placeholder?: string;
   ctx?: OverlapContext;
+  /** Instance each entry's ↗ editor link opens. Ignored for single-instance games. */
+  linkInstance?: (g: GameFileSummary) => string | undefined;
 }
 
-function GameCombobox({ games, value, onChange, placeholder = 'Spiel suchen...', ctx }: ComboboxProps) {
+/**
+ * ↗ link beside a dropdown entry that opens the game in the Spiele tab's editor.
+ * A sibling of the entry's select button (a link inside a button is invalid
+ * HTML). preventDefault on mousedown keeps the input focused so its blur timer
+ * doesn't close the dropdown first; Cmd/Ctrl/middle-click opens a new tab.
+ */
+function EditorLink({ fileName, instance, label }: { fileName: string; instance?: string; label: string }) {
+  const title = `„${label}“ im Editor öffnen`;
+  return (
+    <a
+      className="game-combobox-open"
+      href={`#${gameEditorHash(fileName, instance)}`}
+      title={title}
+      aria-label={title}
+      onMouseDown={e => e.preventDefault()}
+    >↗</a>
+  );
+}
+
+function GameCombobox({ games, value, onChange, placeholder = 'Spiel suchen...', ctx, linkInstance }: ComboboxProps) {
   const [query, setQuery] = useState('');
   const [open, setOpen] = useState(false);
   const [hlIndex, setHlIndex] = useState(-1);
@@ -352,17 +388,23 @@ function GameCombobox({ games, value, onChange, placeholder = 'Spiel suchen...',
             filtered.map((g, i) => {
               const ol = ctx ? classifyGameOverlap(gameRefs(g), ctx) : null;
               const badge = ol ? OVERLAP_BADGE_GAME[ol] : null;
+              const linkInst = g.isSingleInstance ? undefined : linkInstance?.(g);
               return (
-                <button
+                <div
                   key={g.fileName}
-                  className={`game-combobox-item ${g.fileName === value ? 'selected' : ''}${i === hlIndex ? ' highlighted' : ''}`}
-                  onMouseDown={e => { e.preventDefault(); select(g.fileName); }}
+                  className={`game-combobox-row ${g.fileName === value ? 'selected' : ''}${i === hlIndex ? ' highlighted' : ''}`}
                   onMouseEnter={() => setHlIndex(i)}
                 >
-                  <span className="game-combobox-title">{g.title}</span>
-                  <span className="game-combobox-file">{g.fileName}</span>
-                  {badge && <span className={`overlap-badge ${badge.className}`} title={badge.title}>{badge.label}</span>}
-                </button>
+                  <button
+                    className="game-combobox-item"
+                    onMouseDown={e => { e.preventDefault(); select(g.fileName); }}
+                  >
+                    <span className="game-combobox-title">{g.title}</span>
+                    <span className="game-combobox-file">{g.fileName}</span>
+                    {badge && <span className={`overlap-badge ${badge.className}`} title={badge.title}>{badge.label}</span>}
+                  </button>
+                  <EditorLink fileName={g.fileName} instance={linkInst} label={linkInst ? `${g.title} (${linkInst})` : g.title} />
+                </div>
               );
             })
           )}
@@ -430,15 +472,20 @@ function InstanceCombobox({ instances, value, onChange, gameData, ctx, placehold
             const ol = ctx ? classifyOverlap(ref, ctx) : null;
             const badge = (ol && (ol === 'fresh' || ctx!.currentPlayerIds.length > 0)) ? OVERLAP_BADGE_GAME[ol] : null;
             return (
-              <button
+              <div
                 key={inst}
-                className={`game-combobox-item ${inst === value ? 'selected' : ''}${i === hlIndex ? ' highlighted' : ''}`}
-                onMouseDown={e => { e.preventDefault(); select(inst); }}
+                className={`game-combobox-row ${inst === value ? 'selected' : ''}${i === hlIndex ? ' highlighted' : ''}`}
                 onMouseEnter={() => setHlIndex(i)}
               >
-                <span className="game-combobox-title">{inst}</span>
-                {badge && <span className={`overlap-badge ${badge.className}`} title={ol && ctx ? overlapTitle(ol, ref, ctx, badge.title, playerRegistry) : badge.title}>{badge.label}</span>}
-              </button>
+                <button
+                  className="game-combobox-item"
+                  onMouseDown={e => { e.preventDefault(); select(inst); }}
+                >
+                  <span className="game-combobox-title">{inst}</span>
+                  {badge && <span className={`overlap-badge ${badge.className}`} title={ol && ctx ? overlapTitle(ol, ref, ctx, badge.title, playerRegistry) : badge.title}>{badge.label}</span>}
+                </button>
+                {gameData && <EditorLink fileName={gameData.fileName} instance={inst} label={`${gameData.title} (${inst})`} />}
+              </div>
             );
           })}
         </div>
@@ -965,13 +1012,11 @@ export default function GameshowEditor({ id, gameshow, allGameshows, registry, o
                 onChange={newGame => {
                   if (newGame === gameName) { updateEntry(i, newGame, instance); return; }
                   const newData = availableGames.find(g => g.fileName === newGame);
-                  const newInstances = newData ? enabledInstances(newData) : [];
-                  const resolved = newData?.isSingleInstance ? ''
-                    : newInstances.includes(instance) ? instance
-                    : newInstances.length === 1 ? newInstances[0]!
-                    : '';
-                  updateEntry(i, newGame, resolved);
+                  updateEntry(i, newGame, newData ? rowInstanceFor(newData, instance) : '');
                 }}
+                linkInstance={g => g.fileName === gameName && instance
+                  ? instance
+                  : rowInstanceFor(g, instance) || enabledInstances(g)[0]}
                 ctx={badgeCtx}
               />
               {gameName && !isSingle && (
@@ -1028,6 +1073,15 @@ export default function GameshowEditor({ id, gameshow, allGameshows, registry, o
                   }}
                 >Deaktiviert</span>
               )}
+              {/* Opens this row's game on the row's instance; with none picked yet,
+                  the first enabled one. A spacer keeps the trash column aligned. */}
+              {gameName && gameData ? (() => {
+                const linkInst = isSingle ? undefined : (instance || enabledInstances(gameData)[0]);
+                const title = `„${gameData.title}${linkInst ? ` (${linkInst})` : ''}“ im Editor öffnen`;
+                return (
+                  <a className="gs-row-open" href={`#${gameEditorHash(gameName, linkInst)}`} title={title} aria-label={title}>↗</a>
+                );
+              })() : <span className="gs-row-open-spacer" aria-hidden="true" />}
               <button
                 className="be-delete-btn"
                 onClick={async () => { if (await confirmDialog({ title: 'Spiel aus der Liste entfernen?', confirmLabel: 'Entfernen' })) onChange({ ...gameshow, gameOrder: gameshow.gameOrder.filter((_, idx) => idx !== i) }); }}
@@ -1053,6 +1107,7 @@ export default function GameshowEditor({ id, gameshow, allGameshows, registry, o
           }}
           placeholder="Spiel hinzufügen..."
           ctx={badgeCtx}
+          linkInstance={g => enabledInstances(g)[0]}
         />
       </div>
 

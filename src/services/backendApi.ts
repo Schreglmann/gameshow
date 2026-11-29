@@ -919,6 +919,12 @@ export async function clearAllCaches(): Promise<{ cleared: { sdr: number; compre
   return apiRequest(`${BASE}/caches/clear`, { method: 'POST' });
 }
 
+/** Starts a new deck session: every show tab deals new question orders and drops
+ *  its "Zurück zu Frage N" offer. See specs/crash-recovery.md. */
+export async function resetDeckSession(): Promise<{ id: string }> {
+  return apiRequest(`${BASE}/deck-session/reset`, { method: 'POST' });
+}
+
 /** Pre-flight: which video-guess segment caches are missing for the active (or named)
  *  gameshow. Shown as a warning banner on HomeScreen. */
 export async function fetchCacheStatus(gameshow?: string, allLanguages = false): Promise<{ gameshow: string; total: number; missing: MissingCacheEntry[] }> {

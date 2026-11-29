@@ -3182,12 +3182,86 @@
   letter-spacing: normal;
 }
 
-.game-combobox-item:hover,
-.game-combobox-item.selected,
-.game-combobox-item.highlighted {
+/* One dropdown entry: the select button plus its ↗ editor link. The highlight
+   sits on the row so the link shares the highlighted strip. */
+.game-combobox-row {
+  display: flex;
+  align-items: stretch;
+  transition: background 0.1s;
+}
+
+.game-combobox-row > .game-combobox-item {
+  flex: 1;
+  min-width: 0;
+}
+
+.game-combobox-row:hover,
+.game-combobox-row.selected,
+.game-combobox-row.highlighted {
   background: rgba(var(--admin-accent-rgb), 0.15);
+}
+
+.game-combobox-item:hover {
+  background: transparent;
   transform: none;
   box-shadow: none;
+}
+
+/* The right 12px stay empty: macOS draws its overlay scrollbar on top of the
+   dropdown's right edge without reserving space (so scrollbar-gutter can't
+   help), and it would cover the arrow. */
+.game-combobox-open {
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  box-sizing: border-box;
+  width: 42px;
+  padding-right: 12px;
+  font-size: 14px;
+  line-height: 1;
+  text-decoration: none;
+  color: rgba(var(--text-rgb), max(0.4, var(--text-fade-floor, 0)));
+  border-left: 1px solid rgba(var(--glass-rgb), 0.1);
+  transition: color 0.1s, background 0.1s;
+}
+
+.game-combobox-row:hover .game-combobox-open,
+.game-combobox-row.highlighted .game-combobox-open {
+  color: rgba(var(--text-rgb), 0.8);
+}
+
+.game-combobox-open:hover,
+.game-combobox-open:focus-visible {
+  color: var(--admin-accent);
+  background: rgba(var(--admin-accent-rgb), 0.2);
+}
+
+/* ↗ on each gameshow game row, beside the trash button: opens the row's game
+   in the editor. Same footprint as .be-delete-btn so the columns line up. */
+.gs-row-open,
+.gs-row-open-spacer {
+  flex-shrink: 0;
+  width: 24px;
+  height: 24px;
+}
+
+.gs-row-open {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 3px;
+  font-size: 15px;
+  line-height: 1;
+  text-decoration: none;
+  color: rgba(var(--text-rgb), max(0.5, var(--text-fade-floor, 0)));
+  transition: background 0.12s, color 0.12s;
+}
+
+.gs-row-open:hover,
+.gs-row-open:focus-visible {
+  color: var(--admin-accent);
+  background: rgba(var(--admin-accent-rgb), 0.15);
 }
 
 .game-combobox-title {

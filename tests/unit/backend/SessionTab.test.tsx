@@ -18,6 +18,12 @@ const remoteTeams: TeamState = {
 
 const emitWsMessage = __emitChannelForTests;
 
+const resetDeckSession = vi.hoisted(() => vi.fn());
+vi.mock('@/services/backendApi', async () => ({
+  ...(await vi.importActual<typeof import('@/services/backendApi')>('@/services/backendApi')),
+  resetDeckSession,
+}));
+
 vi.mock('@/services/api', () => ({
   fetchSettings: vi.fn().mockResolvedValue({
     pointSystemEnabled: true,
@@ -43,6 +49,7 @@ function renderSessionTab() {
 
 describe('SessionTab', () => {
   beforeEach(() => {
+    resetDeckSession.mockReset();
     localStorage.clear();
     // The WS last-value cache is module-level: without this, a team-state
     // emitted by one test is replayed to the next provider that subscribes.
@@ -433,6 +440,25 @@ describe('SessionTab', () => {
     await user.click(screen.getByRole('button', { name: /Alles löschen/ }));
 
     expect(await screen.findByText(/Alle LocalStorage-Daten wurden gelöscht/)).toBeInTheDocument();
+  });
+
+  // The show's own localStorage can be full, so the new question order comes
+  // from the server. See specs/crash-recovery.md.
+  it('starts a new deck session on the server when clearing all localStorage', async () => {
+    resetDeckSession.mockResolvedValueOnce({ id: 'deck-2' });
+    const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+    renderSessionTab();
+    await user.click(screen.getByRole('button', { name: /Alles löschen/ }));
+    await waitFor(() => expect(resetDeckSession).toHaveBeenCalledTimes(1));
+    expect(await screen.findByText(/Die Fragen werden neu gemischt/)).toBeInTheDocument();
+  });
+
+  it('says so when the question order could not be reset', async () => {
+    resetDeckSession.mockRejectedValueOnce(new Error('offline'));
+    const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+    renderSessionTab();
+    await user.click(screen.getByRole('button', { name: /Alles löschen/ }));
+    expect(await screen.findByText(/Fragenreihenfolge konnte nicht zurückgesetzt werden/)).toBeInTheDocument();
   });
 
   it('hides storage viewer after clearing all localStorage', async () => {

@@ -83,6 +83,7 @@ Dedicated tab (sidebar position: between **Config** and **Spiele**) for creating
   - "Set as Active" button (marks `activeGameshow`)
   - Game order list (editable entries, drag-reorder, Delete, Add new ref)
   - **Spieler** combobox (participants); clicking a player chip's name opens a player-stats modal showing which games that player has played (derived from gameshow membership + `gameOrder`). A **▼ Planung** panel shows per-instance overlap badges (Neu / Ungespielt / Eingeplant / Teilweise / Gespielt). See [player-stats.md](player-stats.md) and [game-planning.md](game-planning.md)
+  - Every game row, and every entry in the game and version dropdowns (game rows and the "Spiel hinzufügen…" picker) has a **↗** link that opens that game, on a specific instance, in the Spiele tab's editor. See [admin-gameshows-tab.md](admin-gameshows-tab.md)
   - Delete gameshow button (with confirmation)
   - "Verfügbare Joker" checklist — one checkbox per catalog entry from [src/data/jokers.ts](../src/data/jokers.ts); toggling updates `enabledJokers` and is persisted via the same autosave flow. See [jokers.md](jokers.md).
 - **Collapse behavior:** on page load only the **active** gameshow is expanded; all others collapsed. Activating a different gameshow while on the page does **not** change which cards are expanded (the expand-active rule runs once on mount). Creating a gameshow ("+ Neue Gameshow") opens it expanded.

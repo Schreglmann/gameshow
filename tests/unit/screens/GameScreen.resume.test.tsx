@@ -4,8 +4,9 @@ import { MemoryRouter, Routes, Route, useNavigate } from 'react-router-dom';
 import { GameProvider } from '@/context/GameContext';
 import { ThemeProvider } from '@/context/ThemeContext';
 import GameScreen from '@/components/screens/GameScreen';
+import { act } from '@testing-library/react';
 import {
-  getShowPosition, hydratePlaythroughStore, noteShowPhase, peekResumeOffer, setShowPosition,
+  applyDeckSession, getShowPosition, hydratePlaythroughStore, noteShowPhase, peekResumeOffer, setShowPosition,
 } from '@/utils/gamePlaythroughStore';
 import type { GameComponentProps } from '@/components/games/types';
 
@@ -99,5 +100,18 @@ describe('GameScreen reload resume offer', () => {
     await waitFor(() => expect(screen.getByText('Spiel other/v1')).toBeInTheDocument());
     expect(peekResumeOffer()).toBeNull();
     expect(getShowPosition()).toEqual({ gameIndex: 4, gameId: 'other/v1', phase: 'landing' });
+  });
+
+  it('a new deck session remounts the game without the offer', async () => {
+    applyDeckSession('deck-1');
+    reloadedOn(3, 'quiz/v1');
+    applyDeckSession('deck-1');
+    renderAt('/game?index=3');
+    await waitFor(() => expect(screen.getByText('Spiel quiz/v1')).toBeInTheDocument());
+    expect(seenAtRender[seenAtRender.length - 1]!.resume).not.toBeNull();
+    const renders = seenAtRender.length;
+    act(() => { applyDeckSession('deck-2'); });
+    await waitFor(() => expect(seenAtRender.length).toBeGreaterThan(renders));
+    expect(seenAtRender[seenAtRender.length - 1]!.resume).toBeNull();
   });
 });

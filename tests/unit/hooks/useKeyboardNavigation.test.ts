@@ -146,6 +146,30 @@ describe('useKeyboardNavigation', () => {
     document.body.removeChild(img);
   });
 
+  it('calls onNext for a click on the empty bars of a letterboxed image, not on the picture', () => {
+    const onNext = vi.fn();
+    renderHook(() => useKeyboardNavigation({ onNext }));
+
+    // 1000×400 box, 4:3 picture → painted 533×400, centered (x 233–767)
+    const img = document.createElement('img');
+    img.style.objectFit = 'contain';
+    Object.defineProperty(img, 'naturalWidth', { value: 800 });
+    Object.defineProperty(img, 'naturalHeight', { value: 600 });
+    img.getBoundingClientRect = () => ({ left: 0, top: 0, width: 1000, height: 400, right: 1000, bottom: 400, x: 0, y: 0, toJSON: () => ({}) });
+    document.body.appendChild(img);
+
+    act(() => {
+      img.dispatchEvent(new MouseEvent('click', { bubbles: true, clientX: 500, clientY: 200 }));
+    });
+    expect(onNext).not.toHaveBeenCalled();
+
+    act(() => {
+      img.dispatchEvent(new MouseEvent('click', { bubbles: true, clientX: 100, clientY: 200 }));
+    });
+    expect(onNext).toHaveBeenCalledTimes(1);
+    document.body.removeChild(img);
+  });
+
   it('does not fire when lightbox is open', () => {
     const onNext = vi.fn();
     renderHook(() => useKeyboardNavigation({ onNext }));

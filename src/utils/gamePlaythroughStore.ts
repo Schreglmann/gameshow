@@ -23,11 +23,11 @@ import type { GamePhase } from '@/types/game';
  * restarts the game it was on with the same question order, and offers a way
  * back to where it was (the resume offer below). `sessionStorage` rather than
  * `localStorage`: it is per tab, so a spare show tab never overwrites the
- * projector's position. The snapshot is tied to a token in `localStorage`
- * (`show:deckSession`): clearing localStorage before a new show deals new
- * question orders. This module persists itself, like `saveQueue` — it is a
- * utility store, not React state; teams and points still go through the
- * reducer. See specs/crash-recovery.md.
+ * projector's position. The snapshot belongs to the server's deck session id
+ * (`applyDeckSession`): when the admin's "Alle LocalStorage-Daten löschen"
+ * resets it, every game deals a new order. This module persists itself, like
+ * `saveQueue` — it is a utility store, not React state; teams and points still
+ * go through the reducer. See specs/crash-recovery.md.
  */
 interface PlaythroughEntry {
   seed: number;
@@ -62,15 +62,16 @@ export interface ResumeOffer extends ShowPosition {
 }
 
 const STORAGE_KEY = 'show:playthrough';
-/** localStorage key of the deck session token. See `currentSession`. */
-export const DECK_SESSION_KEY = 'show:deckSession';
 
 const entries = new Map<string, PlaythroughEntry>();
 let position: ShowPosition | null = null;
 let bootResume: BootResume | null = null;
 let resumeOffer: ResumeOffer | null = null;
-/** The deck session token the in-memory state belongs to. */
+/** The server deck session id the stored state belongs to; null until known. */
 let session: string | null = null;
+/** Bumped whenever a new deck session drops the stored orders. */
+let deckGeneration = 0;
+const deckListeners = new Set<() => void>();
 
 const PHASES: readonly GamePhase[] = ['landing', 'rules', 'game', 'points'];
 
@@ -86,63 +87,11 @@ function storage(): Storage | null {
   }
 }
 
-function localStore(): Storage | null {
-  try {
-    return typeof localStorage === 'undefined' ? null : localStorage;
-  } catch {
-    return null;
-  }
-}
-
-function newToken(): string {
-  return `${Date.now().toString(36)}-${Math.floor(Math.random() * 0xffffffff).toString(36)}`;
-}
-
-/** The deck session token in localStorage, or null when there is none (cleared). */
-function readDeckSession(): string | null {
-  try { return localStore()?.getItem(DECK_SESSION_KEY) ?? null; } catch { return null; }
-}
-
-let warnedUnsaved = false;
-
-/**
- * Writes a new deck session token to localStorage. `saved` is false when it did
- * not stick (storage full, blocked, or removed by an extension) — then a missing
- * token says nothing about localStorage having been cleared, and nothing may be
- * discarded because of it.
- */
-function startDeckSession(): { token: string; saved: boolean } {
-  const token = newToken();
-  let saved = false;
-  let error: unknown = null;
-  try {
-    localStore()?.setItem(DECK_SESSION_KEY, token);
-    saved = readDeckSession() === token;
-  } catch (e) {
-    error = e;
-  }
-  if (!saved && !warnedUnsaved) {
-    warnedUnsaved = true;
-    console.warn(`[show] Could not save "${DECK_SESSION_KEY}" to localStorage — question orders cannot be reset by clearing localStorage.`, error ?? '(write did not persist)');
-  }
-  return { token, saved };
-}
-
-/**
- * The token the in-memory state belongs to. Adopts the one in localStorage, or
- * starts one when there is none. Without localStorage at all the session is
- * memory-only, and every boot deals new orders.
- */
-function currentSession(): string {
-  if (!session) session = readDeckSession() ?? startDeckSession().token;
-  return session;
-}
-
 function persist(): void {
   const store = storage();
   if (!store) return;
   try {
-    store.setItem(STORAGE_KEY, JSON.stringify({ session: currentSession(), entries: [...entries], position, resumeOffer }));
+    store.setItem(STORAGE_KEY, JSON.stringify({ session, entries: [...entries], position, resumeOffer }));
   } catch { /* quota / privacy mode — the in-memory store still works */ }
 }
 
@@ -211,35 +160,19 @@ export function parseSnapshot(raw: string | null): Snapshot {
  * the resume offer. A second reload while that offer is still open keeps it.
  * Other games keep everything.
  *
- * A snapshot written under another deck session token, or with no token left in
- * localStorage (it was cleared), is discarded: every game deals a new order.
+ * Whether the snapshot is still current is decided later, when the server's deck
+ * session id arrives (`applyDeckSession`).
  */
 export function hydratePlaythroughStore(): void {
   const store = storage();
   let raw: string | null = null;
   try { raw = store?.getItem(STORAGE_KEY) ?? null; } catch { raw = null; }
   const snap = parseSnapshot(raw);
-  const token = readDeckSession();
   entries.clear();
   position = null;
   resumeOffer = null;
   bootResume = null;
-  let fresh: boolean;
-  if (token) {
-    session = token;
-    fresh = snap.session !== token;
-  } else {
-    // No token: localStorage was cleared (or this is the first boot) — unless
-    // the token cannot be saved at all, in which case its absence means
-    // nothing and the snapshot stays valid under its own session.
-    const started = startDeckSession();
-    fresh = started.saved || !snap.session;
-    session = started.saved ? started.token : snap.session ?? started.token;
-  }
-  if (fresh) {
-    if (raw !== null) persist();
-    return;
-  }
+  session = snap.session;
   for (const [k, v] of snap.entries) entries.set(k, v);
   position = snap.position;
   if (position) {
@@ -327,20 +260,6 @@ export function noteHighWater(gameId: string, playIdx: number): void {
  */
 export function setShowPosition(gameIndex: number, gameId: string): void {
   if (position && position.gameIndex === gameIndex && position.gameId === gameId) return;
-  // localStorage was cleared (or another tab started a new deck session) while
-  // this tab stayed open: deal new orders from here on. Only checked on a game
-  // change, so the running game is never re-dealt.
-  const token = readDeckSession();
-  if (token !== session) {
-    const started = token ? null : startDeckSession();
-    // An unsaveable token is no sign of a cleared localStorage: keep everything.
-    if (token || started!.saved) {
-      entries.clear();
-      resumeOffer = null;
-      bootResume = null;
-      session = token ?? started!.token;
-    }
-  }
   if (resumeOffer && (resumeOffer.gameIndex !== gameIndex || resumeOffer.gameId !== gameId)) resumeOffer = null;
   position = { gameIndex, gameId, phase: 'landing' };
   persist();
@@ -420,6 +339,41 @@ export function acceptResumeOffer(gameIndex: number): ResumeOffer | null {
   bootResume = { gameIndex: offer.gameIndex, gameId: offer.gameId, phase: offer.phase, cursor: offer.cursor ?? 0 };
   persist();
   return offer;
+}
+
+/**
+ * The server's deck session id (cached `show-deck-session` channel). A tab that
+ * has none yet adopts it and keeps its state. A different id means the admin
+ * started a new deck ("Alle LocalStorage-Daten löschen"): every stored order,
+ * the resume offer and the resume token are dropped, and subscribers (GameScreen)
+ * remount the current game so it deals a new order. Returns whether it dropped.
+ */
+export function applyDeckSession(id: string): boolean {
+  if (!id || id === session) return false;
+  const known = session !== null;
+  session = id;
+  if (!known) {
+    persist();
+    return false;
+  }
+  entries.clear();
+  resumeOffer = null;
+  bootResume = null;
+  deckGeneration++;
+  persist();
+  for (const fn of deckListeners) fn();
+  return true;
+}
+
+/** Counts the deck resets in this tab. For `useSyncExternalStore`. */
+export function getDeckGeneration(): number {
+  return deckGeneration;
+}
+
+/** Calls `fn` after every deck reset. Returns the unsubscribe function. */
+export function subscribeDeckReset(fn: () => void): () => void {
+  deckListeners.add(fn);
+  return () => { deckListeners.delete(fn); };
 }
 
 /** Clears all stored playthrough state, in memory and in storage. Exposed for tests. */

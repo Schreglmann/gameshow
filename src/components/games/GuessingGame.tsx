@@ -24,6 +24,7 @@ import { teamDisplayOrder } from '@/utils/teamOrder';
 import BaseGameWrapper from './BaseGameWrapper';
 import { useFullscreen, useRegisterFullscreenMedia } from '@/context/FullscreenContext';
 import TeamDot from '@/components/common/TeamDot';
+import { paintedImageClickProps } from '@/utils/paintedImageClick';
 
 export default function GuessingGame(props: GameComponentProps) {
   const config = props.config as GuessingGameConfig;
@@ -620,7 +621,7 @@ function GuessingInner({ questions, order, gameTitle, autoScoring, gameIndex, ga
               alt=""
               className="quiz-image"
               style={{ cursor: 'pointer' }}
-              onClick={() => openFullscreen({ type: 'image', src: q.answerImage! })}
+              {...paintedImageClickProps(() => openFullscreen({ type: 'image', src: q.answerImage! }))}
             />
           )}
           <button className="quiz-button" onClick={handleNext}>

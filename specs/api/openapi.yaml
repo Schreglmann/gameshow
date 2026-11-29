@@ -2398,6 +2398,27 @@ paths:
                 properties:
                   cancelled: { type: boolean }
 
+  /api/backend/deck-session/reset:
+    post:
+      operationId: admin_deckSessionReset
+      tags: [admin]
+      summary: Start a new deck session — every show tab deals new question orders
+      description: >-
+        Makes and persists a new deck session id (`.show-deck-session.json`) and broadcasts it on the cached
+        `show-deck-session` WebSocket channel. Every show tab then drops its stored question orders and its
+        "Zurück zu Frage N" offer. Called by the admin's "Alle LocalStorage-Daten löschen" button
+        (see specs/crash-recovery.md).
+      responses:
+        "200":
+          description: The new deck session id
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [id]
+                properties:
+                  id: { type: string }
+
   /api/backend/caches/clear:
     post:
       operationId: admin_cachesClear

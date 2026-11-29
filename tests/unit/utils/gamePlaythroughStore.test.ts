@@ -19,7 +19,9 @@ import {
   peekResumeOffer,
   clearResumeOffer,
   acceptResumeOffer,
-  DECK_SESSION_KEY,
+  applyDeckSession,
+  getDeckGeneration,
+  subscribeDeckReset,
 } from '@/utils/gamePlaythroughStore';
 import { reconcileOrder } from '@/utils/questionOrder';
 
@@ -296,77 +298,68 @@ describe('gamePlaythroughStore', () => {
       expect(parseSnapshot(JSON.stringify({ position: { gameIndex: 0, gameId: 'ok', phase: 'warp' } })).position).toBeNull();
     });
 
-    it('a cleared localStorage deals new orders on the next reload', () => {
-      const seed = getStableSeed('game-a', () => 777);
-      setPlayOrder('game-a', reconcileOrder(null, questions, { seed, randomize: true }));
-      setShowPosition(4, 'game-a');
-      noteShowPhase(4, 'game');
-      localStorage.clear();
-      reload();
-      expect(getStableSeed('game-a', () => 1)).toBe(1);
-      expect(getPlayOrder('game-a', () => 1)).toBeNull();
-      expect(getShowPosition()).toBeNull();
-      expect(peekResumeOffer()).toBeNull();
-      expect(localStorage.getItem(DECK_SESSION_KEY)).toBeTruthy();
-    });
-
-    it('a snapshot from another deck session is discarded', () => {
-      getStableSeed('game-a', () => 777);
-      localStorage.setItem(DECK_SESSION_KEY, 'other-session');
-      reload();
-      expect(getStableSeed('game-a', () => 1)).toBe(1);
-    });
-
-    it('a cleared localStorage deals new orders from the next game on, without a reload', () => {
-      getStableSeed('game-a', () => 777);
-      getStableSeed('game-b', () => 888);
-      setShowPosition(1, 'game-a');
-      localStorage.clear();
-      // The running game is never re-dealt by a live refresh…
-      setShowPosition(1, 'game-a');
-      expect(getStableSeed('game-a', () => 1)).toBe(777);
-      // …but moving to another game starts a new deck session.
-      setShowPosition(2, 'game-b');
-      expect(getStableSeed('game-b', () => 2)).toBe(2);
-      expect(localStorage.getItem(DECK_SESSION_KEY)).toBeTruthy();
-      setShowPosition(1, 'game-a');
-      expect(getStableSeed('game-a', () => 3)).toBe(3);
-    });
-
-    // Regression: in a browser whose localStorage would not keep the token, every
-    // reload looked like "localStorage cleared" and discarded the snapshot, so the
-    // resume offer never appeared.
-    describe('when the token cannot be saved', () => {
-      function blockTokenWrites() {
-        const real = localStorage.setItem.bind(localStorage);
-        return vi.spyOn(localStorage, 'setItem').mockImplementation((k: string, v: string) => {
-          if (k === DECK_SESSION_KEY) throw new DOMException('full', 'QuotaExceededError');
-          real(k, v);
-        });
+    // The server's deck session id decides when the orders start over (admin
+    // "Alle LocalStorage-Daten löschen"). Nothing here touches localStorage.
+    describe('deck session', () => {
+      function played() {
+        const seed = getStableSeed('game-a', () => 777);
+        setPlayOrder('game-a', reconcileOrder(null, questions, { seed, randomize: true }));
+        setShowPosition(4, 'game-a');
+        noteShowPhase(4, 'game');
+        noteHighWater('game-a', 2);
       }
 
-      it('keeps the snapshot and still offers the question', () => {
-        const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
-        const spy = blockTokenWrites();
+      it('a tab without an id adopts the first one and keeps its state', () => {
+        played();
+        expect(applyDeckSession('deck-1')).toBe(false);
+        expect(getStableSeed('game-a', () => 1)).toBe(777);
+      });
+
+      it('the same id again changes nothing, also across reloads', () => {
+        applyDeckSession('deck-1');
+        played();
+        reload();
+        expect(applyDeckSession('deck-1')).toBe(false);
+        expect(getStableSeed('game-a', () => 1)).toBe(777);
+        expect(resumeOfferFor(4)).toMatchObject({ phase: 'game', cursor: 2 });
+      });
+
+      it('a new id drops every order and the resume offer', () => {
+        applyDeckSession('deck-1');
+        played();
+        reload();
+        const gen = getDeckGeneration();
+        const listener = vi.fn();
+        const unsubscribe = subscribeDeckReset(listener);
+        expect(applyDeckSession('deck-2')).toBe(true);
+        unsubscribe();
+        expect(listener).toHaveBeenCalledTimes(1);
+        expect(getDeckGeneration()).toBe(gen + 1);
+        expect(peekResumeOffer()).toBeNull();
+        expect(peekBootResume()).toBeNull();
+        expect(getStableSeed('game-a', () => 1)).toBe(1);
+        expect(getPlayOrder('game-a', () => 1)).toBeNull();
+        // Persisted: a reload stays on the new deck, without an offer.
+        reload();
+        expect(peekResumeOffer()).toBeNull();
+        expect(applyDeckSession('deck-2')).toBe(false);
+        expect(getStableSeed('game-a', () => 2)).toBe(1);
+      });
+
+      it('works when localStorage is full', () => {
+        const spy = vi.spyOn(localStorage, 'setItem').mockImplementation(() => {
+          throw new DOMException('full', 'QuotaExceededError');
+        });
         try {
-          const seed = getStableSeed('game-a', () => 777);
-          setPlayOrder('game-a', reconcileOrder(null, questions, { seed }));
-          setShowPosition(4, 'game-a');
-          noteShowPhase(4, 'game');
-          noteHighWater('game-a', 2);
-          expect(localStorage.getItem(DECK_SESSION_KEY)).toBeNull();
+          applyDeckSession('deck-1');
+          played();
           reload();
-          expect(getStableSeed('game-a', () => 1)).toBe(777);
+          applyDeckSession('deck-1');
           expect(resumeOfferFor(4)).toMatchObject({ phase: 'game', cursor: 2 });
-          reload();
-          expect(resumeOfferFor(4)).toMatchObject({ phase: 'game', cursor: 2 });
-          // Moving to another game does not wipe the decks either.
-          setShowPosition(5, 'game-b');
-          expect(getStableSeed('game-a', () => 1)).toBe(777);
-          expect(warn).toHaveBeenCalled();
+          applyDeckSession('deck-2');
+          expect(getStableSeed('game-a', () => 1)).toBe(1);
         } finally {
           spy.mockRestore();
-          warn.mockRestore();
         }
       });
     });

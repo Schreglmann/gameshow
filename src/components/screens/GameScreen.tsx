@@ -1,4 +1,4 @@
-import { useEffect, useState, useCallback, useRef, useMemo } from 'react';
+import { useEffect, useState, useCallback, useRef, useMemo, useSyncExternalStore } from 'react';
 import { useSearchParams, useNavigate, useLocation } from 'react-router-dom';
 import { fetchGameData } from '@/services/api';
 import { useGameContext } from '@/context/GameContext';
@@ -15,7 +15,7 @@ import type { GameDataResponse, ContentChangedPayload } from '@/types/config';
 import type { GamemasterAnswerData, GamemasterCommand, GamemasterControl } from '@/types/game';
 import { hasGlobalRulesContent } from '@/utils/globalRules';
 import GameFactory from '@/components/games/GameFactory';
-import { clearBootResume, clearResumeOffer, peekBootResume, peekResumeOffer, setShowPosition } from '@/utils/gamePlaythroughStore';
+import { clearBootResume, clearResumeOffer, getDeckGeneration, peekBootResume, peekResumeOffer, setShowPosition, subscribeDeckReset } from '@/utils/gamePlaythroughStore';
 
 export default function GameScreen() {
   const [searchParams] = useSearchParams();
@@ -32,6 +32,10 @@ export default function GameScreen() {
   const [error, setError] = useState<string | null>(null);
 
   const gameIndex = parseInt(searchParams.get('index') || '0', 10);
+
+  // Bumps when the admin starts a new deck: remounting the game makes it deal a
+  // new question order and drops the resume offer. See specs/crash-recovery.md.
+  const deckGeneration = useSyncExternalStore(subscribeDeckReset, getDeckGeneration);
 
   // Keep a ref of the latest currentGame so the loader can read its
   // totalGames without re-running every time state changes.
@@ -187,8 +191,9 @@ export default function GameScreen() {
       // Keyed on ref AND index: the ref alone does not change when the same game
       // appears twice in `gameOrder`, so a jump between those two slots would
       // leave the old instance mounted mid-play. A live `content-changed`
-      // refresh keeps the index, so this adds no extra remounts.
-      key={`${gameData.gameId}#${gameData.currentIndex}`}
+      // refresh keeps the index, so this adds no extra remounts. A new deck
+      // session (admin reset) remounts on purpose.
+      key={`${gameData.gameId}#${gameData.currentIndex}#${deckGeneration}`}
       config={gameData.config}
       gameId={gameData.gameId}
       currentIndex={gameData.currentIndex}
