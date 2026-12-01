@@ -5,13 +5,14 @@ import type { GamemasterAnswerData } from '@/types/game';
 import { useQuestionOrder, type QuestionOrderHandle } from '@/hooks/useQuestionOrder';
 import { useLiveQuestionIndex } from '@/hooks/useLiveQuestionIndex';
 import { useQuizAutoScroll } from '@/hooks/useQuizAutoScroll';
-import { scrollToCardBottom } from '@/utils/scrollToCardAnchor';
+import { useRevealScrollToBottom } from '@/hooks/useRevealScrollToBottom';
 import { useFullscreen } from '@/context/FullscreenContext';
 import RetryImage from '@/components/common/RetryImage';
 import CompassRose from '@/components/common/CompassRose';
 import { formatDistanceKm, haversineKm } from '@/utils/cityCompass';
 import { toMediaSrc } from '@/utils/assetUrl';
 import BaseGameWrapper from './BaseGameWrapper';
+import { paintedImageClickProps } from '@/utils/paintedImageClick';
 
 const DEFAULT_PROMPT = 'Welche Stadt liegt im Zentrum?';
 /**
@@ -187,9 +188,7 @@ function CityCompassInner({
 
   useQuizAutoScroll(qKey, 'top', 'instant', !showAnswer);
 
-  useEffect(() => {
-    if (showAnswer) scrollToCardBottom();
-  }, [showAnswer]);
+  useRevealScrollToBottom(showAnswer);
 
   if (!q) return null;
 
@@ -223,7 +222,7 @@ function CityCompassInner({
               src={toMediaSrc(q.answerImage) ?? q.answerImage}
               alt=""
               className="quiz-image"
-              onClick={() => openLightbox({ type: 'image', src: q.answerImage! })}
+              {...paintedImageClickProps(() => openLightbox({ type: 'image', src: q.answerImage! }))}
             />
           )}
         </div>

@@ -1,4 +1,4 @@
-import { useEffect, useState, useCallback, useRef, useMemo } from 'react';
+import { useEffect, useState, useCallback, useRef, useMemo, useSyncExternalStore } from 'react';
 import { useSearchParams, useNavigate, useLocation } from 'react-router-dom';
 import { fetchGameData } from '@/services/api';
 import { useGameContext } from '@/context/GameContext';
@@ -15,6 +15,7 @@ import type { GameDataResponse, ContentChangedPayload } from '@/types/config';
 import type { GamemasterAnswerData, GamemasterCommand, GamemasterControl } from '@/types/game';
 import { hasGlobalRulesContent } from '@/utils/globalRules';
 import GameFactory from '@/components/games/GameFactory';
+import { clearBootResume, clearResumeOffer, getDeckGeneration, peekBootResume, peekResumeOffer, setShowPosition, subscribeDeckReset } from '@/utils/gamePlaythroughStore';
 
 export default function GameScreen() {
   const [searchParams] = useSearchParams();
@@ -31,6 +32,10 @@ export default function GameScreen() {
   const [error, setError] = useState<string | null>(null);
 
   const gameIndex = parseInt(searchParams.get('index') || '0', 10);
+
+  // Bumps when the admin starts a new deck: remounting the game makes it deal a
+  // new question order and drops the resume offer. See specs/crash-recovery.md.
+  const deckGeneration = useSyncExternalStore(subscribeDeckReset, getDeckGeneration);
 
   // Keep a ref of the latest currentGame so the loader can read its
   // totalGames without re-running every time state changes.
@@ -58,6 +63,11 @@ export default function GameScreen() {
     const myReq = ++reqIdRef.current;
     setError(null);
     if (blank) setGameData(null);
+    // The resume token and the "Zurück zu Frage N" offer only apply to the game
+    // the tab was reloaded on. Navigating to any other index drops them.
+    // See specs/crash-recovery.md.
+    if (peekBootResume() && peekBootResume()!.gameIndex !== gameIndex) clearBootResume();
+    if (peekResumeOffer() && peekResumeOffer()!.gameIndex !== gameIndex) clearResumeOffer();
 
     // Reflect the navigation in the header immediately. totalGames is reused
     // from the previously known game — it's the same value on success, and
@@ -73,6 +83,14 @@ export default function GameScreen() {
     fetchGameData(gameIndex)
       .then(data => {
         if (myReq !== reqIdRef.current) return;
+        // The resume offer applies only if the slot still holds the same game —
+        // the gameOrder may have been edited in between. Decided before
+        // rendering, because BaseGameWrapper reads it while initialising.
+        const resume = peekBootResume();
+        if (resume && (resume.gameIndex !== data.currentIndex || resume.gameId !== data.gameId)) clearBootResume();
+        const offer = peekResumeOffer();
+        if (offer && (offer.gameIndex !== data.currentIndex || offer.gameId !== data.gameId)) clearResumeOffer();
+        setShowPosition(data.currentIndex, data.gameId);
         setGameData(data);
         dispatch({
           type: 'SET_CURRENT_GAME',
@@ -103,7 +121,8 @@ export default function GameScreen() {
   // changes on disk, so typo fixes / appended questions / a reordered gameOrder
   // apply to the running game without a reload.
   useWsChannel<ContentChangedPayload>('content-changed', (payload) => {
-    if (payload?.config || payload?.games) loadGame(false);
+    // `filmStripes`: a stripe was computed — the film-stripe game's questions carry it.
+    if (payload?.config || payload?.games || payload?.filmStripes) loadGame(false);
   });
 
   // Recover edits missed while the socket was down. `content-changed` is
@@ -172,8 +191,9 @@ export default function GameScreen() {
       // Keyed on ref AND index: the ref alone does not change when the same game
       // appears twice in `gameOrder`, so a jump between those two slots would
       // leave the old instance mounted mid-play. A live `content-changed`
-      // refresh keeps the index, so this adds no extra remounts.
-      key={`${gameData.gameId}#${gameData.currentIndex}`}
+      // refresh keeps the index, so this adds no extra remounts. A new deck
+      // session (admin reset) remounts on purpose.
+      key={`${gameData.gameId}#${gameData.currentIndex}#${deckGeneration}`}
       config={gameData.config}
       gameId={gameData.gameId}
       currentIndex={gameData.currentIndex}

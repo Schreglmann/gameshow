@@ -91,7 +91,7 @@ running show with no reload (see [live-config-reload.md](live-config-reload.md))
 - `GlobalSettings.teamColors: TeamColors` — always present after
   `normalizeTeamColors()`; `getInitialState` seeds `{}`.
 - `TeamState` is **untouched**. A config-authored colour is not live show state: it
-  must not ride the `gamemaster-team-state-v2` channel or localStorage.
+  must not ride the `gamemaster-team-state-v3` channel or localStorage.
 - No new `AppState` action — the value rides along in the existing `SET_SETTINGS`
   payload. Nothing is persisted to localStorage.
 - No new route and no new WS channel.
@@ -164,10 +164,12 @@ pale colour on an ivory card still reads as a disc.
 - `AwardPoints` — left edge on each `.award-team-card` in both the read-only and
   the selectable branch, and in the `is-selected` state; dot in the card name.
 - `GuessingGame` — both the entry cards ("Tipp Team 1:") and the result rows.
-- `BetQuiz` / `WerKenntMehr` team-choice columns, `FinalQuiz` bet inputs (the edge
-  alone — a placeholder cannot hold a dot) and judgment headings, `Quizjagd` team
-  label, `SummaryScreen` winner announcement (single-winner case only — a draw
-  names no team).
+- `BetQuiz` / `WerKenntMehr` team buttons (a ring on the pill itself, drawn by a
+  `::after` so the button's state and theme shadows need not re-append it), the
+  `BetQuiz` "Einsatz" field once a team is picked and the `FinalQuiz` bet inputs
+  (the edge alone — a placeholder cannot hold a dot), `FinalQuiz` judgment
+  headings, `Quizjagd` team label, `SummaryScreen` winner announcement
+  (single-winner case only — a draw names no team).
 - `TeamJokers` needs nothing of its own: the joker grid sits inside the header
   cell that is already marked, and a second edge there would only be noise.
 

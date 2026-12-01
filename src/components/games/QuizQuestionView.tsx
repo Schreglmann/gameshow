@@ -4,6 +4,7 @@ import { useCoverUrl } from '@/context/AudioCoverMetaContext';
 import RetryImage from '@/components/common/RetryImage';
 import { useFullscreen, useRegisterFullscreenMedia } from '@/context/FullscreenContext';
 import { scrollToCardBottom } from '@/utils/scrollToCardAnchor';
+import { paintedImageClickProps } from '@/utils/paintedImageClick';
 
 interface Props {
   question: SimpleQuizQuestion;
@@ -48,7 +49,16 @@ export default function QuizQuestionView({
     : q.questionImage
       ? shownQuestionImage
       : undefined;
-  useRegisterFullscreenMedia(fullscreenSrc ? { type: 'image', src: fullscreenSrc } : null);
+  // `questionImageFullscreen` asks for the question image to open in the overlay
+  // as soon as the question appears — question phase only. The answer image
+  // never opens the overlay by itself: with one, the reveal keeps an overlay
+  // that is still open (`advanceInOverlay`) and it then shows the answer image;
+  // `backInOverlay` on the answer image is the same step for "Zurück".
+  const overlayFlow = !!q.questionImageFullscreen && !!q.questionImage;
+  const autoOpen = overlayFlow && !showAnswer;
+  const advanceInOverlay = autoOpen && !!q.answerImage;
+  const backInOverlay = overlayFlow && showAnswer && !!q.answerImage;
+  useRegisterFullscreenMedia(fullscreenSrc ? { type: 'image', src: fullscreenSrc, autoOpen, advanceInOverlay, backInOverlay } : null);
 
   const isEmojiOnly = useMemo(() => {
     const stripped = q.question.replace(/[\s\uFE0F]/g, '');
@@ -140,7 +150,7 @@ export default function QuizQuestionView({
             src={coverUrl(shown) ?? shown!}
             alt=""
             className="quiz-image"
-            onClick={() => openLightbox({ type: 'image', src: shown! })}
+            {...paintedImageClickProps(() => openLightbox({ type: 'image', src: shown! }))}
             onFinalFailure={onAssetFailure}
           />
         );
@@ -168,7 +178,7 @@ export default function QuizQuestionView({
                   src={coverUrl(q.answerImage) ?? q.answerImage}
                   alt=""
                   className="quiz-image"
-                  onClick={() => openLightbox({ type: 'image', src: q.answerImage! })}
+                  {...paintedImageClickProps(() => openLightbox({ type: 'image', src: q.answerImage! }))}
                   onLoad={scrollToCardBottom}
                   onFinalFailure={onAssetFailure}
                 />
@@ -181,7 +191,7 @@ export default function QuizQuestionView({
               src={coverUrl(q.answerImage) ?? q.answerImage}
               alt=""
               className="quiz-image"
-              onClick={() => openLightbox({ type: 'image', src: q.answerImage! })}
+              {...paintedImageClickProps(() => openLightbox({ type: 'image', src: q.answerImage! }))}
               onLoad={scrollToCardBottom}
               onFinalFailure={onAssetFailure}
             />

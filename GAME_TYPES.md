@@ -110,6 +110,16 @@ The note is not secret: the show receives it with the game config, it only does 
   }
   ```
 
+- **Question Image in Fullscreen**: Open the question image in the fullscreen overlay as soon as the question appears ("Frage-Bild im Vollbild zeigen" in the admin). Without an answer image, the first "Weiter" only closes the overlay and the next one reveals the answer. With an answer image, the first "Weiter" shows the answer image in the overlay, the next one closes the overlay and the one after that goes to the next question. "Zurück" takes the same steps in reverse order. An overlay the host closed by hand stays closed, also for the answer image
+  ```json
+  {
+    "question": "Welches Land ist das?",
+    "answer": "Italien",
+    "questionImage": "/images/map-italy.png",
+    "questionImageFullscreen": true
+  }
+  ```
+
 **How to Play**:
 1. Question is displayed to both teams
 2. Teams write down their answers
@@ -144,7 +154,7 @@ The note is not secret: the show receives it with the game config, it only does 
 }
 ```
 
-Question fields match `simple-quiz` (image, audio, list, colors, timer, replaceImage) — `category` is required. `scoringMode` is optional (omit it for the default `standard`).
+Question fields match `simple-quiz` (image, audio, list, colors, timer, replaceImage, questionImageFullscreen) — `category` is required. `scoringMode` is optional (omit it for the default `standard`).
 
 **How the Game Works**:
 1. Category screen reveals the topic of the next question
@@ -937,6 +947,96 @@ Cities can also be searched and added by hand, and a city the dataset does not h
 5. The host awards the round's points to the winning team via the standard point screen
 
 The gamemaster card shows the center city as the answer plus the full neighbor list, marking which cities the audience can already see.
+
+---
+
+## 15. Venn (`venn`) — "Schnittmenge"
+
+Two overlapping circles each carry a category; the teams name the term that belongs to both. An optional third category is a hint: it appears as a third circle on the next host advance. The diagram is inline SVG, so it needs no assets.
+
+### Configuration Example
+
+```json
+{
+  "type": "venn",
+  "title": "Schnittmenge",
+  "rules": [
+    "Gesucht ist ein Begriff, der in alle gezeigten Kategorien passt; als Hinweis kann eine dritte Kategorie dazukommen."
+  ],
+  "rulesPreset": "simultaneous-race",
+  "questions": [
+    { "sets": ["Planet", "Schokoriegel", "Römischer Gott"], "answer": "Mars" },
+    { "sets": ["Raubkatze", "Sportmarke"], "answer": "Puma" }
+  ]
+}
+```
+
+### Question Fields
+
+- **`sets`** (required): 2 or 3 category names, one per circle. The first two are on screen from the start; a third is the hint circle
+- **`answer`** (required): The term in the overlap of all circles. Never rendered before the reveal
+- **`answerImage`** (optional): Image shown below the answer on reveal
+- **`gmInfo`** (optional): Host-only note
+- **`disabled`** (optional): Hide the question from playback
+
+Write the first two sets so that they already have one clear answer; the third only narrows it. Every set has to really contain the answer.
+
+### How to Play
+
+1. Question 0 is the **Beispiel** round; real rounds are labelled `Frage N von M`
+2. Two circles with their categories appear, with a `?` in the overlap
+3. If the question has a third set, the host's next advance adds it as a dashed hint circle
+4. The next advance reveals the answer in the overlap
+5. Holding the forward key, or the gamemaster's **Auflösung** button, jumps straight to the answer
+6. The host awards the round's points via the standard point screen
+
+The gamemaster card lists the categories and marks which are on screen; a tap on one shows exactly that many circles.
+
+---
+
+## 16. Film Stripe (`film-stripe`) — "Filmstreifen"
+
+A whole film as one stripe of colours: the film is sampled at 240 evenly spaced moments, each reduced to its average colour, drawn left to right in film order. *Findet Nemo* is blue, *Dune* is sand. There is no further hint; after the reveal, the frame behind each colour can be shown.
+
+The stripe is **precomputed**. It takes between a few seconds and a few minutes per film (about three minutes for a 15 GB 4K film on a local disk, longer from the NAS), so the admin computes it ahead of the show ("Streifen berechnen") and the show only reads the cache — it works with the NAS unmounted.
+
+### Configuration Example
+
+```json
+{
+  "type": "film-stripe",
+  "title": "Filmstreifen",
+  "rules": [
+    "Gesucht ist ein Film, zu sehen als Farbstreifen: von links nach rechts der ganze Film, jede Linie die Durchschnittsfarbe eines Moments."
+  ],
+  "rulesPreset": "simultaneous-race",
+  "questions": [
+    { "video": "/videos/Finding Nemo.m4v", "answer": "Findet Nemo", "answerImage": "/images/Movie Posters/finding-nemo.jpg" }
+  ]
+}
+```
+
+### Question Fields
+
+- **`video`** (required): DAM video path. The stripe is computed from this file
+- **`answer`** (required): The film title
+- **`question`** (optional): Prompt above the stripe. Defaults to *"Welcher Film ist das?"*
+- **`info`** (optional): Small subtitle above the prompt, shown from the start — a hint such as the genre. Must not name the film
+- **`answerImage`** (optional): Image shown with the answer, usually the poster
+- **`gmInfo`** (optional): Host-only note
+- **`disabled`** (optional): Hide the question from playback
+
+The server adds `stripe: { colors, frames, framePositions, start, end, thumbs?, createdAt }` to each question when it serves the game. Never write that field into a game file.
+
+### How to Play
+
+1. Question 0 is the **Beispiel** round; real rounds are labelled `Film N von M`
+2. The stripe appears; the teams guess
+3. The host's next advance (or the gamemaster's **Auflösung** button) reveals the title and the poster
+4. After the reveal, hovering or clicking a colour — on the show or on the stripe in the gamemaster card (on touch: tap, or hold and slide) — shows the frame it came from, large on the show. Before the reveal there is no preview: a frame would give the film away
+5. The host awards the round's points via the standard point screen
+
+A film whose stripe was never computed shows a notice instead of the stripe and can still be revealed.
 
 ---
 

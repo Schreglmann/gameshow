@@ -6,6 +6,22 @@ import {
   getHighWater,
   noteHighWater,
   clearPlaythroughStore,
+  hydratePlaythroughStore,
+  parseSnapshot,
+  setShowPosition,
+  noteShowPhase,
+  getShowPosition,
+  peekBootResume,
+  bootResumePhase,
+  bootResumeCursor,
+  clearBootResume,
+  resumeOfferFor,
+  peekResumeOffer,
+  clearResumeOffer,
+  acceptResumeOffer,
+  applyDeckSession,
+  getDeckGeneration,
+  subscribeDeckReset,
 } from '@/utils/gamePlaythroughStore';
 import { reconcileOrder } from '@/utils/questionOrder';
 
@@ -88,6 +104,271 @@ describe('gamePlaythroughStore', () => {
 
     it('reports zero for an unknown game', () => {
       expect(getHighWater('never-played')).toBe(0);
+    });
+  });
+
+  // sessionStorage persistence + the reload-resume token. See specs/crash-recovery.md.
+  describe('persistence across a reload', () => {
+    const questions = [{ question: 'Beispiel' }, { question: 'A' }, { question: 'B' }, { question: 'C' }];
+
+    /** Simulates a reload: module state is rebuilt from sessionStorage only. */
+    function reload() {
+      hydratePlaythroughStore();
+    }
+
+    it('restores seed, order, high-water and cursor', () => {
+      const seed = getStableSeed('game-a', () => 777);
+      const order = reconcileOrder(null, questions, { seed, randomize: true });
+      setPlayOrder('game-a', order);
+      noteHighWater('game-a', 3);
+      noteHighWater('game-a', 2);
+      reload();
+      expect(getStableSeed('game-a', () => 1)).toBe(777);
+      expect(getPlayOrder('game-a', () => 1)).toEqual(order);
+      expect(getHighWater('game-a')).toBe(3);
+    });
+
+    it('restarts the current game at its title screen, keeping its order', () => {
+      const seed = getStableSeed('game-a', () => 777);
+      const order = reconcileOrder(null, questions, { seed, randomize: true });
+      setPlayOrder('game-a', order);
+      getStableSeed('game-b', () => 42);
+      noteHighWater('game-b', 3);
+      setShowPosition(4, 'game-a');
+      noteShowPhase(4, 'game');
+      noteHighWater('game-a', 2);
+      reload();
+      expect(peekBootResume()).toBeNull();
+      expect(getShowPosition()).toEqual({ gameIndex: 4, gameId: 'game-a', phase: 'landing' });
+      expect(getHighWater('game-a')).toBe(0);
+      expect(getStableSeed('game-a', () => 1)).toBe(777);
+      expect(getPlayOrder('game-a', () => 1)).toEqual(order);
+      expect(getHighWater('game-b')).toBe(3);
+    });
+
+    it('offers the question the reload happened on', () => {
+      const seed = getStableSeed('game-a', () => 1);
+      setPlayOrder('game-a', reconcileOrder(null, questions, { seed }));
+      setShowPosition(4, 'game-a');
+      noteShowPhase(4, 'game');
+      noteHighWater('game-a', 3);
+      noteHighWater('game-a', 2);
+      reload();
+      expect(resumeOfferFor(4)).toEqual({ gameIndex: 4, gameId: 'game-a', phase: 'game', cursor: 2, highWater: 3 });
+      expect(resumeOfferFor(5)).toBeNull();
+    });
+
+    it('offers the award screen', () => {
+      getStableSeed('game-a', () => 1);
+      setShowPosition(4, 'game-a');
+      noteShowPhase(4, 'points');
+      reload();
+      expect(resumeOfferFor(4)).toMatchObject({ phase: 'points', cursor: null });
+    });
+
+    it('has no cursor for a game without a question order', () => {
+      setShowPosition(4, 'quizjagd');
+      noteShowPhase(4, 'game');
+      reload();
+      expect(resumeOfferFor(4)).toMatchObject({ phase: 'game', cursor: null });
+    });
+
+    it('makes no offer for a reload on the title or rules screen', () => {
+      setShowPosition(4, 'game-a');
+      noteShowPhase(4, 'rules');
+      reload();
+      expect(peekResumeOffer()).toBeNull();
+      expect(getShowPosition()?.phase).toBe('landing');
+    });
+
+    it('keeps the offer across a second reload on the title screen', () => {
+      const seed = getStableSeed('game-a', () => 1);
+      setPlayOrder('game-a', reconcileOrder(null, questions, { seed }));
+      setShowPosition(4, 'game-a');
+      noteShowPhase(4, 'game');
+      noteHighWater('game-a', 2);
+      reload();
+      reload();
+      expect(resumeOfferFor(4)).toMatchObject({ phase: 'game', cursor: 2 });
+    });
+
+    it('drops the offer once the title screen is left', () => {
+      setShowPosition(4, 'game-a');
+      noteShowPhase(4, 'game');
+      reload();
+      expect(peekResumeOffer()).not.toBeNull();
+      noteShowPhase(4, 'rules');
+      expect(peekResumeOffer()).toBeNull();
+      reload();
+      expect(peekResumeOffer()).toBeNull();
+    });
+
+    it('drops the offer when the show moves to another game', () => {
+      setShowPosition(4, 'game-a');
+      noteShowPhase(4, 'game');
+      reload();
+      setShowPosition(4, 'game-a'); // live refresh of the same game keeps it
+      expect(peekResumeOffer()).not.toBeNull();
+      setShowPosition(5, 'game-b');
+      expect(peekResumeOffer()).toBeNull();
+    });
+
+    it('clearResumeOffer drops it for good', () => {
+      setShowPosition(4, 'game-a');
+      noteShowPhase(4, 'game');
+      reload();
+      clearResumeOffer();
+      reload();
+      expect(peekResumeOffer()).toBeNull();
+    });
+
+    it('accepting the offer arms the resume token and restores the high-water mark', () => {
+      const seed = getStableSeed('game-a', () => 1);
+      setPlayOrder('game-a', reconcileOrder(null, questions, { seed }));
+      setShowPosition(4, 'game-a');
+      noteShowPhase(4, 'game');
+      noteHighWater('game-a', 3);
+      noteHighWater('game-a', 2);
+      reload();
+      expect(acceptResumeOffer(5)).toBeNull();
+      expect(acceptResumeOffer(4)).toMatchObject({ phase: 'game', cursor: 2 });
+      expect(peekResumeOffer()).toBeNull();
+      expect(peekBootResume()).toEqual({ gameIndex: 4, gameId: 'game-a', phase: 'game', cursor: 2 });
+      expect(bootResumePhase(4)).toBe('game');
+      expect(bootResumeCursor('game-a')).toBe(2);
+      expect(bootResumeCursor('game-b')).toBeNull();
+      expect(getHighWater('game-a')).toBe(3);
+      expect(acceptResumeOffer(4)).toBeNull();
+    });
+
+    it('has no cursor to resume outside the game phase', () => {
+      getStableSeed('game-a', () => 1);
+      setShowPosition(4, 'game-a');
+      noteShowPhase(4, 'points');
+      reload();
+      acceptResumeOffer(4);
+      expect(bootResumePhase(4)).toBe('points');
+      expect(bootResumeCursor('game-a')).toBeNull();
+    });
+
+    it('clearBootResume drops the token but keeps the saved state', () => {
+      setShowPosition(1, 'game-a');
+      noteShowPhase(1, 'game');
+      reload();
+      acceptResumeOffer(1);
+      clearBootResume();
+      expect(peekBootResume()).toBeNull();
+      expect(getShowPosition()).toEqual({ gameIndex: 1, gameId: 'game-a', phase: 'landing' });
+    });
+
+    it('a new game starts at landing, the same game keeps its phase', () => {
+      setShowPosition(1, 'game-a');
+      noteShowPhase(1, 'game');
+      setShowPosition(1, 'game-a');
+      expect(getShowPosition()?.phase).toBe('game');
+      setShowPosition(2, 'game-b');
+      expect(getShowPosition()?.phase).toBe('landing');
+    });
+
+    it('ignores a phase for a game that is not the current position', () => {
+      setShowPosition(1, 'game-a');
+      noteShowPhase(2, 'points');
+      expect(getShowPosition()?.phase).toBe('landing');
+    });
+
+    it('starts empty when there is nothing stored', () => {
+      reload();
+      expect(peekBootResume()).toBeNull();
+      expect(getShowPosition()).toBeNull();
+    });
+
+    it('survives corrupt storage', () => {
+      sessionStorage.setItem('show:playthrough', '{nope');
+      expect(() => reload()).not.toThrow();
+      expect(peekBootResume()).toBeNull();
+    });
+
+    it('drops malformed entries and positions', () => {
+      const snap = parseSnapshot(JSON.stringify({
+        entries: [['ok', { seed: 5, order: null, highWater: 2, cursor: 1 }], ['bad', { seed: 'x' }], 'junk'],
+        position: { gameIndex: -1, gameId: 'ok', phase: 'game' },
+      }));
+      expect([...snap.entries.keys()]).toEqual(['ok']);
+      expect(snap.position).toBeNull();
+      expect(parseSnapshot(JSON.stringify({ position: { gameIndex: 0, gameId: 'ok', phase: 'warp' } })).position).toBeNull();
+    });
+
+    // The server's deck session id decides when the orders start over (admin
+    // "Alle LocalStorage-Daten löschen"). Nothing here touches localStorage.
+    describe('deck session', () => {
+      function played() {
+        const seed = getStableSeed('game-a', () => 777);
+        setPlayOrder('game-a', reconcileOrder(null, questions, { seed, randomize: true }));
+        setShowPosition(4, 'game-a');
+        noteShowPhase(4, 'game');
+        noteHighWater('game-a', 2);
+      }
+
+      it('a tab without an id adopts the first one and keeps its state', () => {
+        played();
+        expect(applyDeckSession('deck-1')).toBe(false);
+        expect(getStableSeed('game-a', () => 1)).toBe(777);
+      });
+
+      it('the same id again changes nothing, also across reloads', () => {
+        applyDeckSession('deck-1');
+        played();
+        reload();
+        expect(applyDeckSession('deck-1')).toBe(false);
+        expect(getStableSeed('game-a', () => 1)).toBe(777);
+        expect(resumeOfferFor(4)).toMatchObject({ phase: 'game', cursor: 2 });
+      });
+
+      it('a new id drops every order and the resume offer', () => {
+        applyDeckSession('deck-1');
+        played();
+        reload();
+        const gen = getDeckGeneration();
+        const listener = vi.fn();
+        const unsubscribe = subscribeDeckReset(listener);
+        expect(applyDeckSession('deck-2')).toBe(true);
+        unsubscribe();
+        expect(listener).toHaveBeenCalledTimes(1);
+        expect(getDeckGeneration()).toBe(gen + 1);
+        expect(peekResumeOffer()).toBeNull();
+        expect(peekBootResume()).toBeNull();
+        expect(getStableSeed('game-a', () => 1)).toBe(1);
+        expect(getPlayOrder('game-a', () => 1)).toBeNull();
+        // Persisted: a reload stays on the new deck, without an offer.
+        reload();
+        expect(peekResumeOffer()).toBeNull();
+        expect(applyDeckSession('deck-2')).toBe(false);
+        expect(getStableSeed('game-a', () => 2)).toBe(1);
+      });
+
+      it('works when localStorage is full', () => {
+        const spy = vi.spyOn(localStorage, 'setItem').mockImplementation(() => {
+          throw new DOMException('full', 'QuotaExceededError');
+        });
+        try {
+          applyDeckSession('deck-1');
+          played();
+          reload();
+          applyDeckSession('deck-1');
+          expect(resumeOfferFor(4)).toMatchObject({ phase: 'game', cursor: 2 });
+          applyDeckSession('deck-2');
+          expect(getStableSeed('game-a', () => 1)).toBe(1);
+        } finally {
+          spy.mockRestore();
+        }
+      });
+    });
+
+    it('clearPlaythroughStore also clears storage', () => {
+      setShowPosition(1, 'game-a');
+      clearPlaythroughStore();
+      reload();
+      expect(getShowPosition()).toBeNull();
     });
   });
 });

@@ -1,8 +1,9 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { render, screen, waitFor, fireEvent } from '@testing-library/react';
+import { render, screen, waitFor, fireEvent, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { ThemeProvider } from '@/context/ThemeContext';
 import GameshowEditor from '@/components/backend/GameshowEditor';
+import { onOpenPlayer } from '@/components/backend/openPlayer';
 import type { GameshowConfig, GameFileSummary } from '@/types/config';
 
 const mockFetchGames = vi.fn();
@@ -33,6 +34,8 @@ function renderEditor(props?: Partial<Parameters<typeof GameshowEditor>[0]>) {
         id="gs1"
         gameshow={gs}
         allGameshows={{ gs1: gs }}
+        registry={[]}
+        onCreatePlayer={vi.fn(() => null)}
         activeGameshow="gs1"
         isActive={false}
         expanded
@@ -350,6 +353,206 @@ describe('GameshowEditor', () => {
     renderEditor({ id: 'old', gameshow: gs, allGameshows: { old: gs, active }, activeGameshow: 'active' });
     expect(screen.queryByText('Neu')).not.toBeInTheDocument();
     expect(screen.queryByText('Ungespielt')).not.toBeInTheDocument();
+  });
+
+  // ── Players combobox (registry ids) — see specs/players.md ────────────────
+
+  describe('↗ editor links in the game dropdowns', () => {
+    const linkGames: GameFileSummary[] = [
+      { fileName: 'quiz-1', type: 'simple-quiz', title: 'Quiz 1', instances: ['v1', 'v2'], isSingleInstance: false },
+      { fileName: 'quiz-2', type: 'simple-quiz', title: 'Quiz 2', instances: ['v2', 'v5'], isSingleInstance: false },
+      // No v2; template and the disabled v0 are skipped, so the first enabled instance is v1.
+      { fileName: 'quiz-3', type: 'simple-quiz', title: 'Quiz 3', instances: ['template', 'v0', 'v1', 'v3'], disabledInstances: ['v0'], isSingleInstance: false },
+      { fileName: 'audio-game', type: 'audio-guess', title: 'Audio Game', instances: [], isSingleInstance: true },
+    ];
+    // Scoped to the open dropdown — the row's own ↗ carries the same name.
+    const link = (name: string) =>
+      within(document.querySelector<HTMLElement>('.game-combobox-dropdown')!).getByRole('link', { name: `„${name}“ im Editor öffnen` });
+
+    beforeEach(() => {
+      mockFetchGames.mockResolvedValue(linkGames);
+      window.location.hash = '';
+    });
+
+    it('links every game in a row dropdown to the instance the row would use', async () => {
+      const user = userEvent.setup();
+      renderEditor({ gameshow: { name: 'Show', gameOrder: ['quiz-1/v2'] } });
+      await user.click(await screen.findByDisplayValue('Quiz 1'));
+      // The row's own game → the row's instance.
+      expect(link('Quiz 1 (v2)')).toHaveAttribute('href', '#games/quiz-1/v2');
+      // Another game that has the row's instance → that instance.
+      expect(link('Quiz 2 (v2)')).toHaveAttribute('href', '#games/quiz-2/v2');
+      // Another game without it → its first enabled instance.
+      expect(link('Quiz 3 (v1)')).toHaveAttribute('href', '#games/quiz-3/v1');
+      // Single-instance game → no instance part.
+      expect(link('Audio Game')).toHaveAttribute('href', '#games/audio-game');
+    });
+
+    it('links every game in the "Spiel hinzufügen…" picker to its first enabled instance', async () => {
+      const user = userEvent.setup();
+      renderEditor({ gameshow: { name: 'Show', gameOrder: [] } });
+      await waitFor(() => expect(mockFetchGames).toHaveBeenCalled());
+      await user.click(screen.getByPlaceholderText('Spiel hinzufügen...'));
+      await screen.findByText('Quiz 1');
+      expect(link('Quiz 1 (v1)')).toHaveAttribute('href', '#games/quiz-1/v1');
+      expect(link('Quiz 2 (v2)')).toHaveAttribute('href', '#games/quiz-2/v2');
+      expect(link('Quiz 3 (v1)')).toHaveAttribute('href', '#games/quiz-3/v1');
+      expect(link('Audio Game')).toHaveAttribute('href', '#games/audio-game');
+    });
+
+    it('links every entry in the version dropdown to that instance', async () => {
+      const user = userEvent.setup();
+      renderEditor({ gameshow: { name: 'Show', gameOrder: ['quiz-1/v2'] } });
+      await user.click(await screen.findByDisplayValue('v2'));
+      expect(link('Quiz 1 (v1)')).toHaveAttribute('href', '#games/quiz-1/v1');
+      expect(link('Quiz 1 (v2)')).toHaveAttribute('href', '#games/quiz-1/v2');
+    });
+
+    it('puts a ↗ on every row that opens its game on the row\'s instance', async () => {
+      renderEditor({ gameshow: { name: 'Show', gameOrder: ['quiz-1/v2', 'quiz-3/', 'audio-game'] } });
+      await screen.findByDisplayValue('Quiz 1');
+      const rowLinks = document.querySelectorAll('.be-list-row .gs-row-open');
+      expect([...rowLinks].map(a => a.getAttribute('href'))).toEqual([
+        '#games/quiz-1/v2',
+        // No instance picked yet → the first enabled one.
+        '#games/quiz-3/v1',
+        '#games/audio-game',
+      ]);
+    });
+
+    it('navigates without changing the row', async () => {
+      const onChange = vi.fn();
+      const user = userEvent.setup();
+      renderEditor({ gameshow: { name: 'Show', gameOrder: ['quiz-1/v2'] }, onChange });
+      await user.click(await screen.findByDisplayValue('Quiz 1'));
+      await user.click(link('Quiz 3 (v1)'));
+      expect(window.location.hash).toBe('#games/quiz-3/v1');
+      expect(onChange).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('players combobox', () => {
+    const registry = [
+      { id: 'anna-mueller', firstName: 'Anna', lastName: 'Müller' },
+      { id: 'michi-huber', firstName: 'Michi', lastName: 'Huber' },
+      { id: 'michi-pichler', firstName: 'Michi', lastName: 'Pichler' },
+    ];
+    const withPlayers = (players: string[]): GameshowConfig => ({ ...gs, players });
+    const comboInput = () => screen.getByPlaceholderText('Spieler hinzufügen…');
+
+    it('shows each selected id as the full name from the registry', () => {
+      renderEditor({ gameshow: withPlayers(['michi-huber', 'anna-mueller']), registry });
+      expect(screen.getByRole('button', { name: 'Michi Huber' })).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: 'Anna Müller' })).toBeInTheDocument();
+    });
+
+    it('marks an id that is not in the registry as unknown', () => {
+      renderEditor({ gameshow: withPlayers(['ghost']), registry });
+      const chip = screen.getByText('ghost (unbekannt)');
+      expect(chip.closest('.player-tag')).toHaveClass('unknown');
+    });
+
+    it('suggests registry players by full name and adds the picked id', async () => {
+      const user = userEvent.setup();
+      const onChange = vi.fn();
+      renderEditor({ gameshow: withPlayers(['anna-mueller']), registry, onChange });
+      await user.type(comboInput(), 'pich');
+      await user.click(screen.getByRole('button', { name: 'Michi Pichler' }));
+      expect(onChange).toHaveBeenLastCalledWith(expect.objectContaining({ players: ['anna-mueller', 'michi-pichler'] }));
+    });
+
+    it('suggests a disabled player only for a name typed in full, and still shows their chip', async () => {
+      const user = userEvent.setup();
+      const off = registry.map(p => (p.id === 'michi-pichler' ? { ...p, disabled: true } : p));
+      renderEditor({ gameshow: withPlayers([]), registry: off });
+      const items = () => Array.from(document.querySelectorAll('.players-combobox-item:not(.players-combobox-create)')).map(el => el.textContent);
+      await user.type(comboInput(), 'pich');
+      expect(items()).toEqual([]);
+      await user.type(comboInput(), 'ler');
+      expect(items()).toEqual(['Michi Pichler']);
+      await user.clear(comboInput());
+      await user.type(comboInput(), 'michi');
+      expect(items()).toEqual(['Michi Huber', 'Michi Pichler']);
+    });
+
+    it('keeps showing a disabled player who is in the gameshow', () => {
+      const off = registry.map(p => (p.id === 'michi-pichler' ? { ...p, disabled: true } : p));
+      renderEditor({ gameshow: withPlayers(['michi-pichler']), registry: off });
+      expect(screen.getByRole('button', { name: 'Michi Pichler' })).toBeInTheDocument();
+    });
+
+    it('does not suggest a player who is already in the gameshow', async () => {
+      const user = userEvent.setup();
+      renderEditor({ gameshow: withPlayers(['michi-huber']), registry });
+      await user.type(comboInput(), 'michi');
+      const items = Array.from(document.querySelectorAll('.players-combobox-item:not(.players-combobox-create)')).map(el => el.textContent);
+      expect(items).toEqual(['Michi Pichler']);
+    });
+
+    it('says so when Enter is pressed on a player already in the gameshow', async () => {
+      const user = userEvent.setup();
+      const onChange = vi.fn();
+      renderEditor({ gameshow: withPlayers(['anna-mueller']), registry, onChange });
+      await user.type(comboInput(), 'anna müller{Enter}');
+      expect(screen.getByText('„Anna Müller“ ist bereits in dieser Gameshow.')).toBeInTheDocument();
+      expect(onChange).not.toHaveBeenCalled();
+    });
+
+    it('offers to create an unknown name with a prefilled first/last-name form', async () => {
+      const user = userEvent.setup();
+      const onCreatePlayer = vi.fn(() => null);
+      renderEditor({ gameshow: withPlayers([]), registry, onCreatePlayer });
+      await user.type(comboInput(), 'jo van berg');
+      await user.click(screen.getByRole('button', { name: '+ „jo van berg“ neu anlegen' }));
+      expect(screen.getByLabelText('Vorname')).toHaveValue('Jo');
+      expect(screen.getByLabelText('Nachname')).toHaveValue('Van Berg');
+      // The nickname starts empty (it falls back to the first name).
+      expect(screen.getByLabelText('Spitzname')).toHaveValue('');
+      expect(screen.getByLabelText('Spitzname')).toHaveAttribute('placeholder', 'Spitzname (Jo)');
+      await user.clear(screen.getByLabelText('Nachname'));
+      await user.type(screen.getByLabelText('Nachname'), 'van Berg');
+      await user.type(screen.getByLabelText('Spitzname'), 'Jojo');
+      await user.click(screen.getByRole('button', { name: 'Anlegen' }));
+      expect(onCreatePlayer).toHaveBeenCalledWith('Jo', 'van Berg', 'Jojo');
+      expect(screen.queryByLabelText('Vorname')).not.toBeInTheDocument();
+    });
+
+    it('keeps the create form open with the error when creation is refused', async () => {
+      const user = userEvent.setup();
+      const onCreatePlayer = vi.fn(() => 'Vor- und Nachname sind Pflichtfelder.');
+      renderEditor({ gameshow: withPlayers([]), registry, onCreatePlayer });
+      await user.type(comboInput(), 'Lena{Enter}');
+      expect(screen.getByLabelText('Nachname')).toHaveValue('');
+      await user.click(screen.getByRole('button', { name: 'Anlegen' }));
+      expect(screen.getByRole('alert')).toHaveTextContent('Vor- und Nachname sind Pflichtfelder.');
+      expect(screen.getByLabelText('Vorname')).toBeInTheDocument();
+    });
+
+    it('does not offer to create a name the registry already has', async () => {
+      const user = userEvent.setup();
+      renderEditor({ gameshow: withPlayers([]), registry });
+      await user.type(comboInput(), 'Anna Müller');
+      expect(screen.queryByText(/neu anlegen/)).not.toBeInTheDocument();
+    });
+
+    it('removes the last player on Backspace in the empty input', async () => {
+      const user = userEvent.setup();
+      const onChange = vi.fn();
+      renderEditor({ gameshow: withPlayers(['anna-mueller', 'michi-huber']), registry, onChange });
+      await user.click(comboInput());
+      await user.keyboard('{Backspace}');
+      expect(onChange).toHaveBeenLastCalledWith(expect.objectContaining({ players: ['anna-mueller'] }));
+    });
+
+    it('opens the player lightbox when a chip is clicked', async () => {
+      const user = userEvent.setup();
+      const opened: string[] = [];
+      const stop = onOpenPlayer(id => opened.push(id));
+      renderEditor({ gameshow: withPlayers(['michi-huber']), registry, allGameshows: { gs1: withPlayers(['michi-huber']) } });
+      await user.click(screen.getByRole('button', { name: 'Michi Huber' }));
+      expect(opened).toEqual(['michi-huber']);
+      stop();
+    });
   });
 
   // ── Collapse / expand ─────────────────────────────────────────────────────

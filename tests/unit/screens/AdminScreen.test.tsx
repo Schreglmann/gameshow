@@ -6,6 +6,12 @@ import { ThemeProvider } from '@/context/ThemeContext';
 import { GameProvider } from '@/context/GameContext';
 import AdminScreen from '@/components/screens/AdminScreen';
 
+// "Alles löschen" also starts a new deck session on the server (specs/crash-recovery.md).
+vi.mock('@/services/backendApi', async () => ({
+  ...(await vi.importActual<typeof import('@/services/backendApi')>('@/services/backendApi')),
+  resetDeckSession: vi.fn().mockResolvedValue({ id: 'deck-test' }),
+}));
+
 vi.mock('@/services/api', () => ({
   fetchSettings: vi.fn().mockResolvedValue({
     pointSystemEnabled: true,
@@ -44,8 +50,8 @@ describe('AdminScreen', () => {
 
   it('renders team name inputs', () => {
     renderAdmin();
-    expect(screen.getByPlaceholderText('Alice, Bob, ...')).toBeInTheDocument();
-    expect(screen.getByPlaceholderText('Clara, Dave, ...')).toBeInTheDocument();
+    expect(screen.getByPlaceholderText('Anna Müller, Ben Huber, ...')).toBeInTheDocument();
+    expect(screen.getByPlaceholderText('Clara Weber, Dave Bauer, ...')).toBeInTheDocument();
   });
 
   it('renders team point inputs', () => {
@@ -62,7 +68,7 @@ describe('AdminScreen', () => {
 
     renderAdmin();
 
-    const team1Input = screen.getByPlaceholderText('Alice, Bob, ...') as HTMLInputElement;
+    const team1Input = screen.getByPlaceholderText('Anna Müller, Ben Huber, ...') as HTMLInputElement;
     expect(team1Input.value).toBe('Alice, Bob');
 
     const spinbuttons = screen.getAllByRole('spinbutton');
@@ -73,12 +79,12 @@ describe('AdminScreen', () => {
   it('saves team data to localStorage on blur', async () => {
     renderAdmin();
 
-    const input = screen.getByPlaceholderText('Alice, Bob, ...');
+    const input = screen.getByPlaceholderText('Anna Müller, Ben Huber, ...');
     fireEvent.change(input, { target: { value: 'New Team 1' } });
     fireEvent.blur(input);
 
     await waitFor(() => {
-      expect(JSON.parse(localStorage.getItem('team1') || '[]')).toContain('New Team 1');
+      expect(JSON.parse(localStorage.getItem('team1') || '[]')).toContainEqual({ firstName: '', lastName: '', nickname: 'New Team 1' });
     });
   });
 

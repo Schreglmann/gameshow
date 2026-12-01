@@ -9,6 +9,7 @@ import { useQuizAutoScroll } from '@/hooks/useQuizAutoScroll';
 import RetryImage from '@/components/common/RetryImage';
 import BaseGameWrapper from './BaseGameWrapper';
 import { useFullscreen, useRegisterFullscreenMedia } from '@/context/FullscreenContext';
+import { paintedImageClickProps } from '@/utils/paintedImageClick';
 
 const DEFAULT_PROMPT = 'Aus welchem Film stammt dieses Bild?';
 
@@ -357,7 +358,7 @@ function RandomFrameInner({
               src={toMediaSrc(q.answerImage)!}
               alt={q.answer}
               className="quiz-image"
-              onClick={() => openLightbox({ type: 'image', src: q.answerImage! })}
+              {...paintedImageClickProps(() => openLightbox({ type: 'image', src: q.answerImage! }))}
               style={{ cursor: 'pointer' }}
             />
           )}

@@ -1,4 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { useEffect } from 'react';
 import { render, screen, waitFor, act } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router-dom';
@@ -7,6 +8,8 @@ import { MusicProvider } from '@/context/MusicContext';
 import BaseGameWrapper from '@/components/games/BaseGameWrapper';
 import { useFullscreen, useRegisterFullscreenMedia, type FullscreenMedia } from '@/context/FullscreenContext';
 import { __emitChannelForTests } from '@/services/useBackendSocket';
+import { getShowPosition, hydratePlaythroughStore, noteShowPhase, peekBootResume, peekResumeOffer, setShowPosition } from '@/utils/gamePlaythroughStore';
+import * as backendSocket from '@/services/useBackendSocket';
 
 vi.mock('@/services/api', () => ({
   fetchSettings: vi.fn().mockResolvedValue({
@@ -73,13 +76,30 @@ function renderWrapper(opts: RenderOptions = {}) {
 
 // Probe rendered inside the game phase: registers the given media (drives the
 // GM toggle) and exposes a button that opens a specific clicked media.
-function FullscreenProbe({ media, clickMedia }: { media: FullscreenMedia | null; clickMedia?: FullscreenMedia }) {
+function FullscreenProbe({ media, clickMedia, onNav, setNavHandler, onBack, setBackNavHandler }: {
+  media: FullscreenMedia | null;
+  clickMedia?: FullscreenMedia;
+  onNav?: () => void;
+  setNavHandler?: (fn: (() => void) | null) => void;
+  onBack?: () => boolean;
+  setBackNavHandler?: (fn: (() => boolean) | null) => void;
+}) {
   const { open } = useFullscreen();
   useRegisterFullscreenMedia(media);
+  useEffect(() => {
+    if (!onNav || !setNavHandler) return;
+    setNavHandler(onNav);
+    return () => setNavHandler(null);
+  }, [onNav, setNavHandler]);
+  useEffect(() => {
+    if (!onBack || !setBackNavHandler) return;
+    setBackNavHandler(onBack);
+    return () => setBackNavHandler(null);
+  }, [onBack, setBackNavHandler]);
   return <button onClick={() => open(clickMedia)}>show-click</button>;
 }
 
-function renderFullscreenWrapper(media: FullscreenMedia | null, clickMedia?: FullscreenMedia) {
+function renderFullscreenWrapper(media: FullscreenMedia | null, clickMedia?: FullscreenMedia, onNav?: () => void, onBack?: () => boolean) {
   render(
     <MemoryRouter>
       <GameProvider>
@@ -93,7 +113,16 @@ function renderFullscreenWrapper(media: FullscreenMedia | null, clickMedia?: Ful
             onAwardPoints={vi.fn()}
             onNextGame={vi.fn()}
           >
-            {() => <FullscreenProbe media={media} clickMedia={clickMedia} />}
+            {({ setNavHandler, setBackNavHandler }) => (
+              <FullscreenProbe
+                media={media}
+                clickMedia={clickMedia}
+                onNav={onNav}
+                setNavHandler={setNavHandler}
+                onBack={onBack}
+                setBackNavHandler={setBackNavHandler}
+              />
+            )}
           </BaseGameWrapper>
         </MusicProvider>
       </GameProvider>
@@ -351,12 +380,270 @@ describe('BaseGameWrapper (shared game shell)', () => {
       await waitFor(() => expect(document.querySelector('.lightbox-image')).toBeNull());
     });
 
+    it('auto-opens autoOpen media; the first nav-forward only closes it, the second proceeds', async () => {
+      const onNav = vi.fn();
+      renderFullscreenWrapper({ type: 'image', src: '/images/q.jpg', autoOpen: true }, undefined, onNav);
+      await gotoGamePhase();
+
+      await waitFor(() => expect(document.querySelector('img.lightbox-image')?.getAttribute('src')).toBe('/images/q.jpg'));
+
+      await sendGmCommand('nav-forward');
+      await waitFor(() => expect(document.querySelector('.lightbox-image')).toBeNull());
+      expect(onNav).not.toHaveBeenCalled();
+
+      await sendGmCommand('nav-forward');
+      expect(onNav).toHaveBeenCalledTimes(1);
+      expect(document.querySelector('.lightbox-image')).toBeNull();
+    });
+
+    it('nav-forward-long also only closes an auto-opened overlay', async () => {
+      const onNav = vi.fn();
+      renderFullscreenWrapper({ type: 'image', src: '/images/q.jpg', autoOpen: true }, undefined, onNav);
+      await gotoGamePhase();
+      await waitFor(() => expect(document.querySelector('.lightbox-image')).not.toBeNull());
+
+      await sendGmCommand('nav-forward-long');
+      await waitFor(() => expect(document.querySelector('.lightbox-image')).toBeNull());
+      expect(onNav).not.toHaveBeenCalled();
+    });
+
+    it('advanceInOverlay media: nav-forward proceeds with the overlay open, but only once per media', async () => {
+      const onNav = vi.fn();
+      renderFullscreenWrapper({ type: 'image', src: '/images/q.jpg', autoOpen: true, advanceInOverlay: true }, undefined, onNav);
+      await gotoGamePhase();
+      await waitFor(() => expect(document.querySelector('.lightbox-image')).not.toBeNull());
+
+      await sendGmCommand('nav-forward');
+      expect(onNav).toHaveBeenCalledTimes(1);
+      expect(document.querySelector('.lightbox-image')).not.toBeNull();
+
+      // The probe keeps registering the same media: the next one closes instead
+      // of proceeding a second time behind the overlay.
+      await sendGmCommand('nav-forward');
+      await waitFor(() => expect(document.querySelector('.lightbox-image')).toBeNull());
+      expect(onNav).toHaveBeenCalledTimes(1);
+
+      await sendGmCommand('nav-forward');
+      expect(onNav).toHaveBeenCalledTimes(2);
+    });
+
+    it('advanceInOverlay media: a hand-closed overlay stays closed when proceeding', async () => {
+      const onNav = vi.fn();
+      renderFullscreenWrapper({ type: 'image', src: '/images/q.jpg', autoOpen: true, advanceInOverlay: true }, undefined, onNav);
+      await gotoGamePhase();
+      await waitFor(() => expect(document.querySelector('.lightbox-image')).not.toBeNull());
+
+      await sendGmCommand('toggle-fullscreen');
+      await waitFor(() => expect(document.querySelector('.lightbox-image')).toBeNull());
+
+      await sendGmCommand('nav-forward');
+      expect(onNav).toHaveBeenCalledTimes(1);
+      expect(document.querySelector('.lightbox-image')).toBeNull();
+    });
+
+    it('backInOverlay media: nav-back opens the overlay first, then goes back with it open, but only once per media', async () => {
+      const onBack = vi.fn(() => true);
+      renderFullscreenWrapper({ type: 'image', src: '/images/a.jpg', backInOverlay: true }, undefined, undefined, onBack);
+      await gotoGamePhase();
+      expect(document.querySelector('.lightbox-image')).toBeNull();
+
+      // Reverse of the "Weiter" that closed the overlay.
+      await sendGmCommand('nav-back');
+      await waitFor(() => expect(document.querySelector('img.lightbox-image')?.getAttribute('src')).toBe('/images/a.jpg'));
+      expect(onBack).not.toHaveBeenCalled();
+
+      // Reverse of the in-overlay "Weiter".
+      await sendGmCommand('nav-back');
+      expect(onBack).toHaveBeenCalledTimes(1);
+      expect(document.querySelector('.lightbox-image')).not.toBeNull();
+
+      // The probe keeps registering the same media: close and go back.
+      await sendGmCommand('nav-back');
+      await waitFor(() => expect(document.querySelector('.lightbox-image')).toBeNull());
+      expect(onBack).toHaveBeenCalledTimes(2);
+    });
+
+    it('autoOpen media: nav-back on the open overlay closes it and goes back; a hand-closed one is not re-opened', async () => {
+      const onBack = vi.fn(() => true);
+      renderFullscreenWrapper({ type: 'image', src: '/images/q.jpg', autoOpen: true }, undefined, undefined, onBack);
+      await gotoGamePhase();
+      await waitFor(() => expect(document.querySelector('.lightbox-image')).not.toBeNull());
+
+      await sendGmCommand('toggle-fullscreen');
+      await waitFor(() => expect(document.querySelector('.lightbox-image')).toBeNull());
+
+      await sendGmCommand('nav-back');
+      expect(onBack).toHaveBeenCalledTimes(1);
+      expect(document.querySelector('.lightbox-image')).toBeNull();
+    });
+
+    it('autoOpen media closed by "Weiter": nav-back opens it again before going back', async () => {
+      const onBack = vi.fn(() => true);
+      renderFullscreenWrapper({ type: 'image', src: '/images/q.jpg', autoOpen: true }, undefined, vi.fn(), onBack);
+      await gotoGamePhase();
+      await waitFor(() => expect(document.querySelector('.lightbox-image')).not.toBeNull());
+
+      await sendGmCommand('nav-forward');
+      await waitFor(() => expect(document.querySelector('.lightbox-image')).toBeNull());
+
+      await sendGmCommand('nav-back');
+      await waitFor(() => expect(document.querySelector('.lightbox-image')).not.toBeNull());
+      expect(onBack).not.toHaveBeenCalled();
+
+      await sendGmCommand('nav-back');
+      await waitFor(() => expect(document.querySelector('.lightbox-image')).toBeNull());
+      expect(onBack).toHaveBeenCalledTimes(1);
+    });
+
+    it('a GM-toggled overlay still closes and proceeds in one nav-forward', async () => {
+      const onNav = vi.fn();
+      renderFullscreenWrapper({ type: 'image', src: '/images/answer.jpg' }, undefined, onNav);
+      await gotoGamePhase();
+
+      await sendGmCommand('toggle-fullscreen');
+      await waitFor(() => expect(document.querySelector('.lightbox-image')).not.toBeNull());
+
+      await sendGmCommand('nav-forward');
+      await waitFor(() => expect(document.querySelector('.lightbox-image')).toBeNull());
+      expect(onNav).toHaveBeenCalledTimes(1);
+    });
+
+    it('an auto-opened overlay closed and re-opened by the GM toggle proceeds in one nav-forward', async () => {
+      const onNav = vi.fn();
+      renderFullscreenWrapper({ type: 'image', src: '/images/q.jpg', autoOpen: true }, undefined, onNav);
+      await gotoGamePhase();
+      await waitFor(() => expect(document.querySelector('.lightbox-image')).not.toBeNull());
+
+      await sendGmCommand('toggle-fullscreen');
+      await waitFor(() => expect(document.querySelector('.lightbox-image')).toBeNull());
+      await sendGmCommand('toggle-fullscreen');
+      await waitFor(() => expect(document.querySelector('.lightbox-image')).not.toBeNull());
+
+      await sendGmCommand('nav-forward');
+      await waitFor(() => expect(document.querySelector('.lightbox-image')).toBeNull());
+      expect(onNav).toHaveBeenCalledTimes(1);
+    });
+
     it('does not open when no media is registered', async () => {
       renderFullscreenWrapper(null);
       await gotoGamePhase();
       await sendGmCommand('toggle-fullscreen');
       await waitFor(() => expect(true).toBe(true));
       expect(document.querySelector('.lightbox-image')).toBeNull();
+    });
+  });
+
+  // A reload restarts the game at its title screen and offers a way back to where
+  // it was ("Zurück zu Frage N"). See specs/crash-recovery.md.
+  describe('reload resume offer', () => {
+    function reloadedIn(phase: 'rules' | 'game' | 'points', gameIndex = 2) {
+      setShowPosition(gameIndex, 'quiz/v1');
+      noteShowPhase(gameIndex, phase);
+      hydratePlaythroughStore();
+    }
+
+    type Ctrl = { id: string; type: string; label?: string };
+    function controlsSpy() {
+      const spy = vi.spyOn(backendSocket, 'sendWs');
+      const last = () => {
+        const calls = spy.mock.calls.filter(([ch]) => ch === 'gamemaster-controls');
+        return (calls[calls.length - 1]?.[1] as { controls?: Ctrl[] })?.controls ?? [];
+      };
+      return { spy, last };
+    }
+
+    it('restarts at the title screen and shows the hint', async () => {
+      reloadedIn('game');
+      renderWrapper({ currentIndex: 2 });
+      await waitFor(() => expect(screen.getByText('Testspiel')).toBeInTheDocument());
+      expect(screen.queryByText('Spielinhalt')).not.toBeInTheDocument();
+      expect(screen.getByTestId('resume-offer-hint')).toHaveTextContent('Seite neu geladen');
+      expect(screen.getByRole('button', { name: /Zurück zum Spiel/ })).toBeInTheDocument();
+    });
+
+    it('makes no offer after a reload on the rules screen', async () => {
+      reloadedIn('rules');
+      renderWrapper({ currentIndex: 2 });
+      await waitFor(() => expect(screen.getByText('Testspiel')).toBeInTheDocument());
+      expect(screen.queryByTestId('resume-offer-hint')).not.toBeInTheDocument();
+    });
+
+    it('ignores an offer for another game index', async () => {
+      reloadedIn('game', 5);
+      renderWrapper({ currentIndex: 2 });
+      await waitFor(() => expect(screen.getByText('Testspiel')).toBeInTheDocument());
+      expect(screen.queryByTestId('resume-offer-hint')).not.toBeInTheDocument();
+    });
+
+    it('the show button jumps back into the game phase without a click-through', async () => {
+      const onRulesShow = vi.fn();
+      reloadedIn('game');
+      renderWrapper({ currentIndex: 2, onRulesShow });
+      await waitFor(() => expect(screen.getByTestId('resume-offer-hint')).toBeInTheDocument());
+      await userEvent.click(screen.getByRole('button', { name: /Zurück zum Spiel/ }));
+      await waitFor(() => expect(screen.getByText('Spielinhalt')).toBeInTheDocument());
+      expect(onRulesShow).toHaveBeenCalledTimes(1);
+      expect(screen.queryByTestId('resume-offer-hint')).not.toBeInTheDocument();
+      expect(getShowPosition()?.phase).toBe('game');
+    });
+
+    it('the gamemaster button jumps back to the award screen', async () => {
+      const onNextShow = vi.fn();
+      const { spy, last } = controlsSpy();
+      reloadedIn('points');
+      renderWrapper({ currentIndex: 2, onNextShow });
+      await waitFor(() => expect(last().find(c => c.id === 'resume-previous')?.label)
+        .toBe('Zurück zur Punktevergabe (vor dem Neuladen)'));
+      await sendGmCommand('resume-previous');
+      await waitFor(() => expect(screen.getByText('Punkte vergeben')).toBeInTheDocument());
+      expect(onNextShow).toHaveBeenCalledTimes(1);
+      await waitFor(() => expect(last().find(c => c.id === 'resume-previous')).toBeUndefined());
+      spy.mockRestore();
+    });
+
+    it('the show hint hides after 10 s, the gamemaster button stays', async () => {
+      vi.useFakeTimers({ shouldAdvanceTime: true });
+      try {
+        const { spy, last } = controlsSpy();
+        reloadedIn('game');
+        renderWrapper({ currentIndex: 2 });
+        await waitFor(() => expect(screen.getByTestId('resume-offer-hint')).toBeInTheDocument());
+        act(() => { vi.advanceTimersByTime(10_000); });
+        expect(screen.queryByTestId('resume-offer-hint')).not.toBeInTheDocument();
+        expect(last().find(c => c.id === 'resume-previous')).toBeDefined();
+        spy.mockRestore();
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    it('continuing normally drops the offer on both surfaces', async () => {
+      const { spy, last } = controlsSpy();
+      reloadedIn('game');
+      renderWrapper({ currentIndex: 2 });
+      await waitFor(() => expect(screen.getByTestId('resume-offer-hint')).toBeInTheDocument());
+      pressArrowRight(); // landing → rules
+      await waitFor(() => expect(screen.getByText('Regeln:')).toBeInTheDocument());
+      expect(screen.queryByTestId('resume-offer-hint')).not.toBeInTheDocument();
+      expect(peekResumeOffer()).toBeNull();
+      pressArrowLeft(); // back to the title screen: the offer does not return
+      await waitFor(() => expect(screen.getByText('Testspiel')).toBeInTheDocument());
+      expect(screen.queryByTestId('resume-offer-hint')).not.toBeInTheDocument();
+      await waitFor(() => expect(last().find(c => c.id === 'resume-previous')).toBeUndefined());
+      spy.mockRestore();
+    });
+
+    it('drops the resume token once the resumed phase is left', async () => {
+      reloadedIn('game');
+      renderWrapper({ currentIndex: 2 });
+      await waitFor(() => expect(screen.getByTestId('resume-offer-hint')).toBeInTheDocument());
+      await sendGmCommand('resume-previous');
+      await waitFor(() => expect(screen.getByText('Spielinhalt')).toBeInTheDocument());
+      expect(peekBootResume()).not.toBeNull();
+      pressArrowLeft(); // game → rules
+      await waitFor(() => expect(screen.getByText('Regeln:')).toBeInTheDocument());
+      expect(getShowPosition()?.phase).toBe('rules');
+      expect(peekBootResume()).toBeNull();
     });
   });
 });

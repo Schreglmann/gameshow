@@ -17,6 +17,7 @@ import RetryImage from '@/components/common/RetryImage';
 import AssetReloadButton from '@/components/common/AssetReloadButton';
 import BaseGameWrapper from './BaseGameWrapper';
 import { useFullscreen, useRegisterFullscreenMedia } from '@/context/FullscreenContext';
+import { paintedImageClickProps } from '@/utils/paintedImageClick';
 
 export default function Bandle(props: GameComponentProps) {
   const config = props.config as BandleConfig;
@@ -648,7 +649,7 @@ function BandleInner({ questions, order, resumeAtEnd, gameTitle, audioRef, onGam
               src={coverUrl(q.answerImage) ?? q.answerImage}
               alt=""
               className="quiz-image"
-              onClick={() => openFullscreen({ type: 'image', src: q.answerImage! })}
+              {...paintedImageClickProps(() => openFullscreen({ type: 'image', src: q.answerImage! }))}
               style={{ cursor: 'pointer' }}
               onFinalFailure={onImageFailure}
             />

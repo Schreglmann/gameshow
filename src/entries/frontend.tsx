@@ -1,4 +1,4 @@
-import { StrictMode, Suspense, type ReactNode } from 'react';
+import { StrictMode, Suspense, useEffect, type ReactNode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { BrowserRouter, Routes, Route, useLocation } from 'react-router-dom';
 import { ThemeProvider } from '@/context/ThemeContext';
@@ -7,6 +7,7 @@ import { MusicProvider, useMusicPlayer } from '@/context/MusicContext';
 import { useMusicStateSync, useMusicCommandListener } from '@/hooks/useMusicSync';
 import { useShowNavigationCommands } from '@/hooks/useShowNavigationCommands';
 import { useShowDocumentTitle } from '@/hooks/useShowDocumentTitle';
+import { useShowControlsHidden } from '@/hooks/useShowControlsHidden';
 import { AudioCoverMetaProvider } from '@/context/AudioCoverMetaContext';
 import Header from '@/components/layout/Header';
 import MusicControls from '@/components/layout/MusicControls';
@@ -16,12 +17,24 @@ import GameScreen from '@/components/screens/GameScreen';
 import SummaryScreen from '@/components/screens/SummaryScreen';
 import InactiveShowOverlay from '@/components/common/InactiveShowOverlay';
 import ShowHoldOverlay from '@/components/common/ShowHoldOverlay';
+import ConnectionDot from '@/components/common/ConnectionDot';
+import { applyDeckSession, clearBootResume, clearResumeOffer } from '@/utils/gamePlaythroughStore';
+import { useWsChannel } from '@/services/useBackendSocket';
 import { useShowPresence } from '@/hooks/useShowPresence';
 import { lazyWithRetry } from '@/utils/lazyWithRetry';
 import { installHpFlyers } from '@/utils/hpFlyers';
 import { installDndCreatures } from '@/utils/dndCreatures';
 import { installMaerchenCreatures } from '@/utils/maerchenCreatures';
 import '@/index.css';
+
+// A reload restarts the current game (specs/crash-recovery.md). The playthrough
+// store already reset itself on import; React Router's history state may still
+// carry `resumeAtEnd` from a back-navigation, which would reopen the game at its
+// last question, so drop it before the router reads it.
+try {
+  const st = window.history.state as Record<string, unknown> | null;
+  if (st && typeof st === 'object' && st.usr) window.history.replaceState({ ...st, usr: null }, '');
+} catch { /* ignore */ }
 
 // Harry Potter theme: drive the randomised easter-egg flyers (self-gates on the active
 // theme + reduced-motion + viewport — see src/utils/hpFlyers.ts and specs/themes.md).
@@ -73,6 +86,26 @@ function AppContent() {
   // Browser tab title follows the operator's show title. See specs/show-title.md.
   useShowDocumentTitle();
 
+  // The GM's "Show-Buttons ausblenden" toggle. The theme showcase keeps every
+  // button. See specs/gamemaster-hide-show-controls.md.
+  useShowControlsHidden(location.pathname !== '/theme-showcase');
+
+  // A new deck session from the server (admin "Alle LocalStorage-Daten löschen")
+  // drops every stored question order. See specs/crash-recovery.md.
+  useWsChannel<{ id?: string } | null>('show-deck-session', (data) => {
+    if (typeof data?.id === 'string') applyDeckSession(data.id);
+  });
+
+  // The "Zurück zu Frage N" offer after a reload belongs to the game the reload
+  // happened on (specs/crash-recovery.md). Leaving the game flow (start page,
+  // rules, summary) ends it.
+  useEffect(() => {
+    if (location.pathname !== '/game') {
+      clearBootResume();
+      clearResumeOffer();
+    }
+  }, [location.pathname]);
+
   return (
     <>
       <Suspense fallback={null}>
@@ -87,6 +120,8 @@ function AppContent() {
       {location.pathname !== '/theme-showcase' && <MusicControls player={musicPlayer} />}
       {!isActive && location.pathname !== '/theme-showcase' && <InactiveShowOverlay onClaim={claim} />}
       {location.pathname !== '/theme-showcase' && <ShowHoldOverlay />}
+      {/* Server unreachable for > 3 s. See specs/crash-recovery.md. */}
+      {location.pathname !== '/theme-showcase' && <ConnectionDot />}
     </>
   );
 }

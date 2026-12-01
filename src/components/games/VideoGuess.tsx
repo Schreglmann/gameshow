@@ -17,6 +17,7 @@ import RetryImage from '@/components/common/RetryImage';
 import AssetReloadButton from '@/components/common/AssetReloadButton';
 import BaseGameWrapper from './BaseGameWrapper';
 import { useFullscreen, useRegisterFullscreenMedia } from '@/context/FullscreenContext';
+import { paintedImageClickProps } from '@/utils/paintedImageClick';
 
 export default function VideoGuess(props: GameComponentProps) {
   const config = props.config as VideoGuessConfig;
@@ -425,9 +426,9 @@ function VideoInner({ questions, order, resumeAtEnd, gameTitle, videoRef, onGame
 
   // Scroll to bottom when answer is revealed so the answer text is visible
   useEffect(() => {
-    if (showAnswer) {
-      setTimeout(scrollToCardBottom, 100);
-    }
+    if (!showAnswer) return;
+    const id = setTimeout(scrollToCardBottom, 100);
+    return () => clearTimeout(id);
   }, [showAnswer]);
 
   if (!q) return null;
@@ -481,7 +482,7 @@ function VideoInner({ questions, order, resumeAtEnd, gameTitle, videoRef, onGame
               src={toMediaSrc(q.answerImage)!}
               alt=""
               className="quiz-image"
-              onClick={() => openFullscreen({ type: 'image', src: q.answerImage! })}
+              {...paintedImageClickProps(() => openFullscreen({ type: 'image', src: q.answerImage! }))}
               style={{ cursor: 'pointer' }}
               onFinalFailure={() => {
                 console.warn('[asset-resilience] VideoGuess image final failure', { qIdx, src: q.answerImage });
